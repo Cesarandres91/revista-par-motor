@@ -3,6 +3,16 @@
   --paper-card: #FCFBF7;
   --paper-sunk: #EAE4D7;
   --paper-plate: #F5F2EB;
+  --svg-bg: #F5F2EB;
+  --svg-card: #FCFBF7;
+  --svg-sunk: #EAE4D7;
+  --svg-ink: #141518;
+  --svg-muted: #57544D;
+  --svg-rule: #D6CFC0;
+  --svg-grid: rgba(20, 21, 24, 0.06);
+  --svg-cyl: #FCFBF7;
+  --svg-alu: #D9DEE6;
+  --svg-alu-soft: #E5E8EE;
   --ink: #141518;
   --ink-soft: #3D4047;
   --ink-muted: #6C6961;
@@ -35,7 +45,17 @@
   --paper: #121418;
   --paper-card: #1A1D23;
   --paper-sunk: #22262E;
-  --paper-plate: #F5F2EB;
+  --paper-plate: #1E222A;
+  --svg-bg: #1B1F27;
+  --svg-card: #232833;
+  --svg-sunk: #262C38;
+  --svg-ink: #EDE7DB;
+  --svg-muted: #A9A396;
+  --svg-rule: #343A46;
+  --svg-grid: rgba(255, 255, 255, 0.055);
+  --svg-cyl: #161A21;
+  --svg-alu: #4D5666;
+  --svg-alu-soft: #363D4B;
   --ink: #F2EDE2;
   --ink-soft: #C9C3B7;
   --ink-muted: #8E897E;
@@ -1583,6 +1603,7 @@ a {
   border-radius: var(--radius-sm);
   border: 1px solid var(--rule-strong);
   background: var(--paper);
+  color: var(--ink);
   font-family: var(--f-mono);
   font-size: 0.73rem;
   font-weight: 700;
@@ -1594,6 +1615,18 @@ a {
   background: var(--redblock);
   border-color: var(--redblock);
   color: #FFF;
+}
+
+.sim-canvas-stage .seg-btn {
+  background: #202530;
+  color: #E8E3D8;
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.sim-canvas-stage .seg-btn.active {
+  background: var(--redblock);
+  border-color: var(--redblock);
+  color: #FFFDF9;
 }
 
 .phase-explain-box {
@@ -2257,6 +2290,847 @@ a {
   color: var(--ink-muted);
 }
 
+/* ============ NEW V2 CONSENSUS MODULES ============ */
+.tech-svg-plate {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.mag-mobile-strip {
+  display: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 6px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--rule);
+  background: var(--paper-sunk);
+}
+
+.mag-mobile-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.mag-mobile-strip a {
+  flex: 0 0 auto;
+  text-decoration: none;
+  font-family: var(--f-mono);
+  font-size: 0.71rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--paper-card);
+  border: 1px solid var(--rule-strong);
+  color: var(--ink);
+}
+
+.cover-photo-switcher.cover-photo-switcher-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Dark Mode Plate Harmony (eliminates bright cream flash in Taller mode) */
+[data-theme='dark'] .evo-hero-plate img,
+[data-theme='dark'] .dossier-plate img.plate-art {
+  filter: brightness(0.88) contrast(1.06);
+  border-radius: 4px;
+}
+
+[data-theme='dark'] .archival-plate-footer,
+[data-theme='dark'] .evo-era-labels {
+  border-top-color: var(--rule);
+  color: var(--ink);
+}
+
+[data-theme='dark'] .evo-era-col p {
+  color: var(--ink-soft);
+}
+
+/* Inline Glossary Popover */
+.glossary-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.glossary-trigger {
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  font: inherit;
+  color: var(--ink);
+  border-bottom: 1.5px dashed var(--redblock);
+  cursor: pointer;
+}
+
+.glossary-trigger.open {
+  background: var(--redblock-soft);
+}
+
+.glossary-popover {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  width: min(280px, 84vw);
+  z-index: 60;
+  padding: 10px 12px;
+  background: #14171D;
+  color: #F2EDE2;
+  border: 1px solid var(--redblock);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  font-family: var(--f-body);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.glossary-popover strong {
+  font-family: var(--f-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  color: #FF8B73;
+}
+
+/* Beginner Zero Gate */
+.zero-gate-section {
+  padding-top: 32px;
+  padding-bottom: 32px;
+}
+
+.zero-gate-card {
+  background: var(--paper-card);
+  border: 1.5px solid var(--rule-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.zero-gate-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.zero-gate-title {
+  margin: 2px 0 4px;
+  font-family: var(--f-display);
+  font-size: clamp(1.55rem, 2.8vw, 2.15rem);
+  font-weight: 900;
+  text-transform: uppercase;
+  line-height: 1.02;
+}
+
+.zero-gate-body {
+  padding: 18px 22px 22px;
+}
+
+.zero-checks-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.zero-check-item {
+  text-align: left;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 13px 14px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.zero-check-item:hover {
+  border-color: var(--rule-strong);
+}
+
+.zero-check-item.done {
+  background: var(--ok-soft);
+  border-color: var(--ok);
+}
+
+.zero-check-icon {
+  color: var(--ok);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.zero-check-item strong {
+  display: block;
+  font-size: 0.9rem;
+  margin-bottom: 3px;
+}
+
+.zero-check-item p {
+  margin: 0;
+  font-size: 0.81rem;
+  color: var(--ink-soft);
+  line-height: 1.42;
+}
+
+.zero-safety-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.safety-rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.safety-rule-box {
+  padding: 11px 13px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--redblock);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.safety-rule-box.sev-alto {
+  border-left-color: var(--brass);
+}
+
+.safety-rule-box strong {
+  display: block;
+  font-size: 0.88rem;
+  margin-bottom: 3px;
+}
+
+.safety-rule-box p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  line-height: 1.44;
+}
+
+/* Engine Bay Switch Banner & Mobile Readout */
+.bay-switch-banner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  background: var(--paper-sunk);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-sm);
+}
+
+.orientation-note {
+  font-family: var(--f-mono);
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+}
+
+.stage-selected-banner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  background: #14171D;
+  color: #F2EDE2;
+  font-family: var(--f-mono);
+  font-size: 0.74rem;
+}
+
+.stage-selected-banner span {
+  color: #9BA3B0;
+  font-size: 0.69rem;
+}
+
+/* Engineering Accordion inside Dossiers & Tire Decoder */
+.eng-accordion {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.eng-accordion-btn {
+  width: 100%;
+  border: 0;
+  background: var(--paper-sunk);
+  padding: 10px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--f-mono);
+  font-size: 0.73rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  text-align: left;
+}
+
+.eng-accordion-body {
+  padding: 12px 13px;
+  font-size: 0.83rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  background: var(--paper-card);
+  border-top: 1px solid var(--rule);
+}
+
+/* Torque & Incompatible Fluids Lab + Clutch & Parking Lab */
+.torque-fluids-card,
+.clutch-parking-card {
+  margin-top: 28px;
+  background: var(--paper-card);
+  border: 1px solid var(--rule-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.torque-fluids-head {
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.torque-fluids-head h3 {
+  margin: 2px 0 0;
+  font-family: var(--f-display);
+  font-size: 1.75rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  line-height: 1.02;
+}
+
+.torque-fluids-grid,
+.clutch-parking-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+}
+
+.torque-calc-col,
+.clutch-col {
+  padding: 20px 22px;
+  border-right: 1px solid var(--rule);
+}
+
+.fluids-table-col,
+.parking-col {
+  padding: 20px 22px;
+}
+
+.formula-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.formula-strip code {
+  font-family: var(--f-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 5px 9px;
+  background: #14171D;
+  color: #6ED2FF;
+  border-radius: 3px;
+}
+
+.fluids-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.fluid-row {
+  padding: 10px 12px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--ok);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.fluid-row.level-warn {
+  border-left-color: var(--brass);
+}
+
+.fluid-row.level-bad {
+  border-left-color: var(--redblock);
+}
+
+.fluid-row strong {
+  display: block;
+  font-size: 0.86rem;
+  margin-bottom: 3px;
+}
+
+.fluid-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  margin-bottom: 4px;
+}
+
+.fluid-row small {
+  display: block;
+  font-family: var(--f-mono);
+  font-size: 0.7rem;
+  color: var(--redblock);
+}
+
+/* Clutch Visual Diagram & Anti-Panic Protocol */
+.clutch-visual-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 12px;
+  background: #14171D;
+  border-radius: var(--radius-sm);
+  gap: 0;
+}
+
+.clutch-flywheel,
+.clutch-disc {
+  padding: 12px 14px;
+  font-family: var(--f-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #FFFDF9;
+  border-radius: 4px;
+}
+
+.clutch-flywheel {
+  background: #D9381E;
+}
+
+.clutch-disc {
+  background: #1D6FA5;
+}
+
+.clutch-gap {
+  height: 36px;
+  display: grid;
+  place-items: center;
+  font-family: var(--f-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #E0A33A;
+  border-top: 2px dashed rgba(224, 163, 58, 0.5);
+  border-bottom: 2px dashed rgba(224, 163, 58, 0.5);
+  transition: width 0.2s ease;
+  overflow: hidden;
+}
+
+.panic-protocol {
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: var(--redblock-soft);
+  border: 1px solid var(--redblock);
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+}
+
+.panic-protocol ol {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.parking-gif-box {
+  background: #171B20;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.parking-gif-box img {
+  width: 100%;
+  max-height: 250px;
+  object-fit: contain;
+}
+
+.parking-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.83rem;
+  color: var(--ink-soft);
+}
+
+/* Atlas Curatorial Plate Frame */
+.atlas-plate-frame {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.atlas-plate-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 10px;
+  background: var(--paper-sunk);
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--f-mono);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: var(--ink-muted);
+}
+
+/* Simulators 5-Tab Bar, Global Controls, OBD-II Console & Myth vs Reality */
+.sim-global-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.audio-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--rule-strong);
+  background: var(--paper-card);
+  font-family: var(--f-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.audio-toggle-btn.active {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #FFFDF9;
+}
+
+.sim-tabs.sim-tabs-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.mission-pill {
+  padding: 10px 12px;
+  background: var(--blueprint-soft);
+  border-left: 3px solid var(--blueprint);
+  font-size: 0.82rem;
+  line-height: 1.42;
+}
+
+.eng-drawer {
+  padding: 12px 13px;
+  background: var(--paper-sunk);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-sm);
+}
+
+.myth-reality-box {
+  padding: 12px 13px;
+  background: var(--paper-sunk);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--ink);
+  font-size: 0.8rem;
+  line-height: 1.46;
+}
+
+.myth-reality-box strong {
+  font-family: var(--f-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  margin-bottom: 5px;
+}
+
+.myth-reality-box p {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.tc-load {
+  color: #6ED2FF;
+}
+
+/* OBD-II Console inside Sim 04 */
+.obd-console {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  background: #0A0D12;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-sm);
+}
+
+.obd-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: rgba(90, 196, 141, 0.14);
+  border: 1px solid #5AC48D;
+  font-family: var(--f-mono);
+  font-size: 0.72rem;
+  color: #98F0C2;
+}
+
+.obd-status-bar[data-open='true'] {
+  background: rgba(224, 163, 58, 0.16);
+  border-color: #E0A33A;
+  color: #F4C97A;
+}
+
+.obd-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.obd-gauge {
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.obd-gauge small {
+  font-family: var(--f-mono);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  color: #9BA3B0;
+}
+
+.obd-gauge strong {
+  font-family: var(--f-mono);
+  font-size: 1.45rem;
+}
+
+.obd-gauge span {
+  font-size: 0.75rem;
+  color: #9BA3B0;
+}
+
+.obd-dtc-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  background: rgba(90, 196, 141, 0.12);
+  border: 1px solid #5AC48D;
+  color: #98F0C2;
+  font-family: var(--f-mono);
+  font-size: 0.76rem;
+}
+
+.obd-dtc-box.fault {
+  background: rgba(240, 78, 50, 0.16);
+  border-color: #F04E32;
+  color: #FF8B73;
+}
+
+.obd-dtc-box small {
+  display: block;
+  font-size: 0.64rem;
+  opacity: 0.8;
+}
+
+/* Symptom Diagnostic Hub & Modern Driver Dossier */
+.modern-driver-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.modern-driver-card {
+  background: var(--paper-card);
+  border: 1px solid var(--rule-strong);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.modern-driver-card h3 {
+  margin: 0;
+  font-family: var(--f-display);
+  font-size: 1.45rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  line-height: 1.06;
+}
+
+.modern-driver-card p {
+  margin: 0;
+  font-size: 0.87rem;
+  color: var(--ink-soft);
+}
+
+.modern-driver-action {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+  font-family: var(--f-mono);
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: var(--ok);
+}
+
+.used-checklist-box {
+  margin-bottom: 18px;
+  padding: 16px 20px;
+  background: var(--brass-soft);
+  border: 1px solid var(--brass);
+  border-radius: var(--radius-sm);
+}
+
+.used-checklist-box h4 {
+  margin: 0 0 8px;
+  font-family: var(--f-display);
+  font-size: 1.3rem;
+  text-transform: uppercase;
+}
+
+.used-checklist-box ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.85rem;
+}
+
+.symptom-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.symptom-card {
+  background: var(--paper-card);
+  border: 1px solid var(--rule);
+  border-top: 4px solid var(--ok);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.symptom-card.urg-rojo {
+  border-top-color: var(--redblock);
+}
+
+.symptom-card.urg-ambar {
+  border-top-color: var(--brass);
+}
+
+.symptom-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.urg-pill {
+  font-family: var(--f-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 2px;
+  color: #FFFDF9;
+  background: var(--ok);
+}
+
+.urg-pill.urg-rojo {
+  background: var(--redblock);
+}
+
+.urg-pill.urg-ambar {
+  background: var(--brass);
+}
+
+.symptom-cost {
+  font-family: var(--f-mono);
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+}
+
+.symptom-card h3 {
+  margin: 0;
+  font-family: var(--f-display);
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.08;
+}
+
+.symptom-row {
+  margin: 0;
+  font-size: 0.83rem;
+  color: var(--ink-soft);
+  line-height: 1.46;
+}
+
+.workshop-quote {
+  margin-top: auto;
+  padding: 10px 12px;
+  background: var(--paper-sunk);
+  border-left: 3px solid var(--blueprint);
+  font-size: 0.81rem;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.workshop-quote strong {
+  font-family: var(--f-mono);
+  font-size: 0.67rem;
+  text-transform: uppercase;
+  color: var(--blueprint);
+}
+
+.workshop-quote span {
+  font-family: var(--f-serif);
+  font-style: italic;
+  font-size: 0.92rem;
+  color: var(--ink);
+}
+
+/* Improved Touch Targets for Pins and Sliders */
+.hotspot-pin {
+  min-width: 32px;
+  min-height: 32px;
+  touch-action: manipulation;
+}
+
+.control-group input[type='range'] {
+  min-height: 30px;
+  touch-action: pan-y;
+}
+
 /* ============ RESPONSIVE ============ */
 @media (max-width: 1080px) {
   .cover-grid,
@@ -2265,12 +3139,17 @@ a {
   .sim-panel,
   .tire-decoder-grid,
   .atlas-modal-grid,
+  .torque-fluids-grid,
+  .clutch-parking-grid,
+  .zero-safety-grid,
   .sec-header {
     grid-template-columns: 1fr;
   }
 
   .sim-canvas-stage,
-  .tire-svg-stage {
+  .tire-svg-stage,
+  .torque-calc-col,
+  .clutch-col {
     border-right: 0;
     border-bottom: 1px solid var(--rule-strong);
   }
@@ -2278,7 +3157,8 @@ a {
   .archive-grid,
   .roadmap-grid,
   .atlas-grid,
-  .sim-tabs.sim-tabs-4 {
+  .sim-tabs.sim-tabs-4,
+  .sim-tabs.sim-tabs-5 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -2288,20 +3168,33 @@ a {
   .mag-brand-issue {
     display: none;
   }
+
+  .mag-mobile-strip {
+    display: flex;
+  }
 }
 
 @media (max-width: 680px) {
   .sim-tabs,
   .sim-tabs.sim-tabs-4,
+  .sim-tabs.sim-tabs-5,
   .evo-era-labels,
   .archive-grid,
   .roadmap-grid,
   .atlas-grid,
+  .zero-checks-grid,
+  .modern-driver-grid,
+  .symptom-cards-grid,
+  .obd-grid,
   .sim-telemetry-bar,
   .tire-metrics-row,
   .specs-grid,
   .flow-io-grid {
     grid-template-columns: 1fr;
+  }
+
+  .hotspot-tooltip {
+    display: none;
   }
 
   .cover-photo-switcher {

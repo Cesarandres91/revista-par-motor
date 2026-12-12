@@ -1,23 +1,23 @@
 import React from 'react';
 import { Compass, Film } from 'lucide-react';
-import { GARAGE_COMPARISON, RECYCLED_ARCHIVE_PREVIEWS } from '../data/magazinePlan';
+import { DRIVING_GALLERY_PREVIEWS, GARAGE_COMPARISON } from '../data/magazinePlan';
 
 export default function GarageEvolution() {
   return (
     <section id="evolucion" className="mag-section">
       <div className="folio-bar">
         <span className="folio-tag">
-          <Compass size={14} /> Línea Temporal · Del Garaje al Futuro
+          <Compass size={14} /> Línea Temporal · Del Garaje Escuela al Futuro
         </span>
         <span className="folio-num">Pág. 04 — Clásico → Moderno → Robótica</span>
       </div>
 
       <div className="sec-header">
         <h2 className="sec-title">
-          Tres eras, <em>una misma lógica</em>
+          Tres eras, <em>una misma ingeniería</em>
         </h2>
         <p className="sec-deck">
-          El Volvo 240 y el Mazda 3 2026 que comparten garaje no son mundos opuestos: son el capítulo 1 y el capítulo 2 de la misma ingeniería que hoy impulsa vehículos autónomos y robots articulados.
+          El Volvo 245 de 1978 y el Mazda 3 Core 2.0 de 2026 no son mundos opuestos: son el capítulo 1 y el capítulo 2 de la misma ingeniería mecatrónica (incluyendo el protocolo <strong>CAN-bus</strong> y la geometría <strong>Ackermann</strong>) que hoy impulsa vehículos autónomos y robots.
         </p>
       </div>
 
@@ -29,18 +29,18 @@ export default function GarageEvolution() {
         <div className="evo-era-labels">
           <div className="evo-era-col">
             <small>Era I · Mecánica Pura</small>
-            <strong>Volvo 240 (Años 70–80)</strong>
-            <p>Cables, vacío, hierro fundido, carburador y distribuidor mecánico. La escuela perfecta donde toda relación causa-efecto es visible.</p>
+            <strong>Volvo 245 (Años 70–80)</strong>
+            <p>Cables, vacío, hierro fundido, carburador y distribuidor con platinos. La pizarra perfecta donde cada causa y efecto se ve y se toca.</p>
           </div>
           <div className="evo-era-col">
             <small>Era II · Mecatrónica Automotriz</small>
             <strong>Mazda 3 Core 2.0 (2026)</strong>
-            <p>La misma base de 4 tiempos, pero orquestada por sensores, inyección directa Skyactiv-G, bus CAN y asistencias de estabilidad.</p>
+            <p>La misma física de 4 tiempos, pero orquestada por sensores MAF/O₂, inyección directa GDI (~200 bar), bus CAN y control activo ABS/DSC/GVC.</p>
           </div>
           <div className="evo-era-col">
             <small>Era III · Robótica y Autonomía</small>
             <strong>Máquinas Inteligentes</strong>
-            <p>Actuadores eléctricos brushless, baterías de litio, percepción por LiDAR/cámaras y control PID para navegar e interactuar con el mundo.</p>
+            <p>Motores eléctricos brushless, baterías con BMS, percepción LiDAR/IMU, cinemática Ackermann y control PID sobre el mismo bus CAN nacido en el automóvil.</p>
           </div>
         </div>
       </figure>
@@ -50,7 +50,7 @@ export default function GarageEvolution() {
           <thead>
             <tr>
               <th>Subsistema</th>
-              <th>Volvo 240 Clásico</th>
+              <th>Volvo 245 Clásico</th>
               <th>Mazda 3 Core 2.0 (2026)</th>
               <th>Equivalente en Robótica</th>
             </tr>
@@ -92,21 +92,21 @@ export default function GarageEvolution() {
             }}
           >
             <Film size={18} style={{ color: 'var(--redblock)' }} />
-            Archivo reciclado de “Mi Mazda 3” listo para próximos números
+            Galería visual de conducción y dinámica · Garaje Escuela
           </h3>
           <span style={{ fontFamily: 'var(--f-mono)', fontSize: '0.73rem', color: 'var(--ink-muted)' }}>
-            ANIMACIONES EXISTENTES INTEGRADAS EN ESTA REVISTA
+            CONCEPTOS CLAVE ANIMADOS EN BUCLE
           </span>
         </div>
 
         <div className="archive-grid">
-          {RECYCLED_ARCHIVE_PREVIEWS.map((item) => (
+          {DRIVING_GALLERY_PREVIEWS.map((item) => (
             <article key={item.id} className="archive-card">
               <div className="archive-gif-wrap">
                 <img src={item.gif} alt={item.title} loading="lazy" />
               </div>
               <div className="archive-card-body">
-                <small>{item.origin}</small>
+                <small>{item.tag}</small>
                 <h4>{item.title}</h4>
                 <p>{item.note}</p>
               </div>

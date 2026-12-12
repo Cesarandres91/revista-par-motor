@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   ArrowRight,
   BookOpen,
+  ChevronDown,
+  ChevronUp,
   Eye,
   GitBranch,
   Search,
@@ -10,12 +12,22 @@ import {
   X,
 } from 'lucide-react';
 import { ATLAS_CATEGORIES, PARTS_ATLAS } from '../data/partsAtlas';
+import { TechnicalMiniSVG } from './illustrations/TechnicalMiniSVGs';
 
 const CAT_COLOR = Object.fromEntries(ATLAS_CATEGORIES.map((c) => [c.id, c.color]));
+const FEATURED_IDS = new Set([
+  'bujia',
+  'piston-biela',
+  'carburador',
+  'embrague',
+  'diferencial',
+  'neumatico',
+]);
 
 export default function PartsEncyclopedia({ activeModalPartId, onOpenPart, onCloseModal }) {
   const [category, setCategory] = useState('all');
   const [query, setQuery] = useState('');
+  const [showAll, setShowAll] = useState(false);
   const modalRef = useRef(null);
 
   const partMap = useMemo(() => Object.fromEntries(PARTS_ATLAS.map((p) => [p.id, p])), []);
@@ -50,21 +62,27 @@ export default function PartsEncyclopedia({ activeModalPartId, onOpenPart, onClo
     });
   }, [category, query]);
 
+  const isSearchingOrFiltering = query.trim().length > 0 || category !== 'all';
+  const displayedParts =
+    showAll || isSearchingOrFiltering
+      ? filteredParts
+      : filteredParts.filter((p) => FEATURED_IDS.has(p.id));
+
   return (
     <section id="atlas-piezas" className="mag-section">
       <div className="folio-bar">
         <span className="folio-tag">
-          <BookOpen size={14} /> Atlas Fotográfico Real · 30 Componentes Esenciales
+          <BookOpen size={14} /> Atlas Curatorial · 36 Componentes Esenciales
         </span>
         <span className="folio-num">Pág. 02C — De la Bujía al Neumático</span>
       </div>
 
       <div className="sec-header">
         <h2 className="sec-title">
-          Todas las piezas <em>en fotos reales</em>
+          Todas las piezas <em>en fotos y esquemas</em>
         </h2>
         <p className="sec-deck">
-          ¿Cómo se ve realmente una bujía en tu mano? ¿Qué diferencia un embrague de un volante de inercia o una rótula de una cremallera? Busca cualquier componente, observa su fotografía real y salta por sus conexiones físicas hasta recorrer todo el vehículo.
+          30 fotografías reales curadas + 6 esquemas técnicos anatómicos de los sistemas críticos (escape/O₂, bomba de combustible, PCV, fusibles/relés, caja automática y alineación). Busca cualquier componente o explora las 6 piezas clave para saltar por toda la red mecánica.
         </p>
       </div>
 
@@ -75,8 +93,8 @@ export default function PartsEncyclopedia({ activeModalPartId, onOpenPart, onClo
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar cualquier pieza (ej. bujía, pistón, embrague, diferencial, llanta, rótula)..."
-            aria-label="Buscar pieza en el Atlas fotográfico"
+            placeholder="Buscar cualquier pieza (ej. bujía, sonda lambda, embrague, diferencial, llanta, PCV)..."
+            aria-label="Buscar pieza en el Atlas"
           />
           {query && (
             <button type="button" className="atlas-clear-btn" onClick={() => setQuery('')} aria-label="Limpiar búsqueda">
@@ -104,31 +122,44 @@ export default function PartsEncyclopedia({ activeModalPartId, onOpenPart, onClo
 
       <div className="atlas-count-bar">
         <span>
-          Mostrando <strong>{filteredParts.length}</strong> de {PARTS_ATLAS.length} piezas con fotografía real
+          Mostrando <strong>{displayedParts.length}</strong> de {filteredParts.length} piezas
+          {!showAll && !isSearchingOrFiltering ? ' (selección rápida para no alargar el scroll)' : ''}
         </span>
-        <span>Haz clic en cualquier tarjeta para ampliar y explorar sus conexiones</span>
+        {!isSearchingOrFiltering && (
+          <button type="button" className="btn-secondary" style={{ padding: '6px 12px' }} onClick={() => setShowAll((v) => !v)}>
+            {showAll ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            {showAll ? 'Compactar a 6 piezas destacadas' : `Desplegar las ${PARTS_ATLAS.length} piezas completas`}
+          </button>
+        )}
       </div>
 
-      {filteredParts.length === 0 ? (
+      {displayedParts.length === 0 ? (
         <div className="atlas-empty">
-          No encontramos piezas con “{query}”. Prueba con términos como <strong>bujía</strong>, <strong>embrague</strong>, <strong>diferencial</strong>, <strong>freno</strong> o <strong>neumático</strong>.
+          No encontramos piezas con “{query}”. Prueba con <strong>bujía</strong>, <strong>lambda</strong>, <strong>embrague</strong>, <strong>diferencial</strong> o <strong>neumático</strong>.
         </div>
       ) : (
         <div className="atlas-grid">
-          {filteredParts.map((part) => {
+          {displayedParts.map((part) => {
             const color = CAT_COLOR[part.category] || '#D9381E';
+            const isSvg = part.mediaType === 'technical-svg';
             return (
               <article key={part.id} className="atlas-card">
-                <button
-                  type="button"
-                  className="atlas-card-trigger"
-                  onClick={() => onOpenPart(part.id)}
-                >
-                  <div className="atlas-photo-box">
-                    <img src={part.photo} alt={`Foto real de ${part.name}`} loading="lazy" />
-                    <span className="atlas-badge" style={{ backgroundColor: color }}>
-                      {part.badge}
-                    </span>
+                <button type="button" className="atlas-card-trigger" onClick={() => onOpenPart(part.id)}>
+                  <div className="atlas-plate-frame">
+                    <div className="atlas-plate-bar">
+                      <span>{part.fig}</span>
+                      <span>{isSvg ? 'ESQUEMA TÉCNICO' : 'FOTO REAL'}</span>
+                    </div>
+                    <div className="atlas-photo-box">
+                      {isSvg ? (
+                        <TechnicalMiniSVG kind={part.svgKind} />
+                      ) : (
+                        <img src={part.photo} alt={`Fotografía real de ${part.name}`} loading="lazy" />
+                      )}
+                      <span className="atlas-badge" style={{ backgroundColor: color }}>
+                        {part.badge}
+                      </span>
+                    </div>
                   </div>
                   <div className="atlas-card-body">
                     <small className="atlas-eng">{part.englishName}</small>
@@ -148,7 +179,16 @@ export default function PartsEncyclopedia({ activeModalPartId, onOpenPart, onClo
         </div>
       )}
 
-      {/* DETAILED REAL-PHOTO LIGHTBOX MODAL */}
+      {!showAll && !isSearchingOrFiltering && (
+        <div style={{ textAlign: 'center', marginTop: 20 }}>
+          <button type="button" className="btn-primary" onClick={() => setShowAll(true)}>
+            <ChevronDown size={15} />
+            Ver las {PARTS_ATLAS.length} piezas completas del Atlas
+          </button>
+        </div>
+      )}
+
+      {/* DETAILED CURATORIAL LIGHTBOX MODAL */}
       {modalPart && (
         <div
           className="atlas-modal-backdrop"
@@ -164,7 +204,7 @@ export default function PartsEncyclopedia({ activeModalPartId, onOpenPart, onClo
                   className="system-badge"
                   style={{ backgroundColor: CAT_COLOR[modalPart.category] || '#D9381E', marginBottom: 6 }}
                 >
-                  {ATLAS_CATEGORIES.find((c) => c.id === modalPart.category)?.label} · {modalPart.badge}
+                  {modalPart.fig} · {modalPart.mediaType === 'technical-svg' ? 'Esquema Técnico Anatómico' : 'Fotografía Real'} · {modalPart.badge}
                 </span>
                 <h3 id="atlas-modal-title" className="dossier-title">
                   {modalPart.name}
@@ -181,9 +221,13 @@ export default function PartsEncyclopedia({ activeModalPartId, onOpenPart, onClo
             <div className="atlas-modal-grid">
               <div className="atlas-modal-photo-col">
                 <div className="atlas-modal-photo-wrap">
-                  <img src={modalPart.photo} alt={`Fotografía real detallada de ${modalPart.name}`} />
+                  {modalPart.mediaType === 'technical-svg' ? (
+                    <TechnicalMiniSVG kind={modalPart.svgKind} />
+                  ) : (
+                    <img src={modalPart.photo} alt={`Fotografía real detallada de ${modalPart.name}`} />
+                  )}
                 </div>
-                <p className="atlas-credit">Fotografía de referencia: {modalPart.credit}</p>
+                <p className="atlas-credit">Referencia visual: {modalPart.credit}</p>
 
                 <div className="analogy-callout" style={{ marginTop: 12 }}>
                   <strong
@@ -220,12 +264,7 @@ export default function PartsEncyclopedia({ activeModalPartId, onOpenPart, onClo
                       const neighbor = partMap[cid];
                       if (!neighbor) return null;
                       return (
-                        <button
-                          key={cid}
-                          type="button"
-                          className="connected-chip"
-                          onClick={() => onOpenPart(neighbor.id)}
-                        >
+                        <button key={cid} type="button" className="connected-chip" onClick={() => onOpenPart(neighbor.id)}>
                           {neighbor.name}
                           <ArrowRight size={12} />
                         </button>
@@ -242,7 +281,7 @@ export default function PartsEncyclopedia({ activeModalPartId, onOpenPart, onClo
                 </div>
 
                 <div className="phase-explain-box">
-                  <strong>Volvo 240 Clásico vs. Mazda 3 Core 2.0 (2026)</strong>
+                  <strong>Volvo 245 Clásico vs. Mazda 3 Core 2.0 (2026)</strong>
                   <p>{modalPart.comparison}</p>
                 </div>
               </div>

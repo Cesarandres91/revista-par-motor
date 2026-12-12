@@ -1,64 +1,123 @@
 import React, { useEffect, useState } from 'react';
 import MastheadNav from './components/MastheadNav';
 import CoverSpread from './components/CoverSpread';
+import BeginnerZeroGate from './components/BeginnerZeroGate';
 import EngineBayExplorer from './components/EngineBayExplorer';
 import CutawayAnatomy from './components/CutawayAnatomy';
 import FullCarChassisExplorer from './components/FullCarChassisExplorer';
 import PartsEncyclopedia from './components/PartsEncyclopedia';
 import SimulatorsLab from './components/SimulatorsLab';
+import SymptomDiagnosticHub from './components/SymptomDiagnosticHub';
 import GarageEvolution from './components/GarageEvolution';
 import CollectionRoadmap from './components/CollectionRoadmap';
 import { ENGINE_PARTS } from './data/volvoEngineBay';
 
+const STORAGE_KEY = 'par_motor_progress_v2';
+
+function loadProgress() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return {
+      engine: new Set(parsed.engine || [ENGINE_PARTS[0].id]),
+      chassis: new Set(parsed.chassis || []),
+      zero: new Set(parsed.zero || []),
+      missions: new Set(parsed.missions || []),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [theme, setTheme] = useState('light');
-  const [exploredIds, setExploredIds] = useState(() => new Set([ENGINE_PARTS[0].id]));
   const [atlasModalPartId, setAtlasModalPartId] = useState(null);
+
+  const initial = loadProgress();
+  const [exploredEngine, setExploredEngine] = useState(() => initial?.engine || new Set([ENGINE_PARTS[0].id]));
+  const [exploredChassis, setExploredChassis] = useState(() => initial?.chassis || new Set());
+  const [zeroChecks, setZeroChecks] = useState(() => initial?.zero || new Set());
+  const [completedMissions, setCompletedMissions] = useState(() => initial?.missions || new Set());
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
-  const handleExplorePart = (partId) => {
-    setExploredIds((prev) => {
-      if (prev.has(partId)) return prev;
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          engine: [...exploredEngine],
+          chassis: [...exploredChassis],
+          zero: [...zeroChecks],
+          missions: [...completedMissions],
+        }),
+      );
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [exploredEngine, exploredChassis, zeroChecks, completedMissions]);
+
+  const addToSet = (setter) => (id) => {
+    setter((prev) => {
+      if (prev.has(id)) return prev;
       const next = new Set(prev);
-      next.add(partId);
+      next.add(id);
       return next;
     });
   };
+
+  const toggleZeroCheck = (id) => {
+    setZeroChecks((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  // Global magazine progress across Nivel 0 (4) + Vano Motor (15) + Chasis (15) + Misiones (6) = 40 items
+  const progressDone = exploredEngine.size + exploredChassis.size + zeroChecks.size + completedMissions.size;
+  const progressTotal = 40;
 
   return (
     <div className="magazine-shell">
       <MastheadNav
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-        exploredCount={exploredIds.size}
-        totalParts={ENGINE_PARTS.length}
+        progressDone={progressDone}
+        progressTotal={progressTotal}
       />
 
       <main>
         <CoverSpread />
+        <BeginnerZeroGate checkedItems={zeroChecks} onToggleCheck={toggleZeroCheck} />
         <EngineBayExplorer
-          exploredIds={exploredIds}
-          onExplorePart={handleExplorePart}
+          exploredIds={exploredEngine}
+          onExplorePart={addToSet(setExploredEngine)}
           onOpenAtlasPart={(id) => setAtlasModalPartId(id)}
         />
         <CutawayAnatomy />
-        <FullCarChassisExplorer onOpenAtlasPart={(id) => setAtlasModalPartId(id)} />
+        <FullCarChassisExplorer
+          onOpenAtlasPart={(id) => setAtlasModalPartId(id)}
+          onExploreChassis={addToSet(setExploredChassis)}
+        />
         <PartsEncyclopedia
           activeModalPartId={atlasModalPartId}
           onOpenPart={(id) => setAtlasModalPartId(id)}
           onCloseModal={() => setAtlasModalPartId(null)}
         />
-        <SimulatorsLab />
+        <SimulatorsLab onMissionComplete={addToSet(setCompletedMissions)} />
+        <SymptomDiagnosticHub />
         <GarageEvolution />
         <CollectionRoadmap />
       </main>
 
       <footer className="mag-footer">
-        <span>PAR MOTOR · EDICIÓN PILOTO Nº 01 · VOLVO 240 → MAZDA 3 2026 → ROBÓTICA</span>
-        <span>30 PIEZAS CON FOTOGRAFÍAS REALES · RAYOS X DE CHASIS COMPLETO · 4 SIMULADORES INTERACTIVOS</span>
+        <span>PAR MOTOR · EDICIÓN Nº 01 · GARAJE ESCUELA: VOLVO 245 ↔ MAZDA 3 (2026) → ROBÓTICA</span>
+        <span>36 FICHAS TÉCNICAS Y REALES · 5 SIMULADORES FÍSICOS · GUÍA ANTI-ESTAFAS DE TALLER</span>
       </footer>
     </div>
   );

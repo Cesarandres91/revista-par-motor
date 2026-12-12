@@ -1,15 +1,16 @@
 import React from 'react';
 import { BookOpen } from 'lucide-react';
 import { CUTAWAY_CALLOUTS } from '../data/volvoEngineBay';
+import CutawayRedblockSVG from './illustrations/CutawayRedblockSVG';
 
 export default function CutawayAnatomy() {
   return (
     <section id="corte-interno" className="mag-section">
       <div className="folio-bar">
         <span className="folio-tag">
-          <BookOpen size={14} /> Lámina Técnica Desplegable
+          <BookOpen size={14} /> Esquema Técnico Anatómico Desplegable
         </span>
-        <span className="folio-num">Pág. 02 — Dentro del Bloque Redblock</span>
+        <span className="folio-num">Pág. 01B — Dentro del Bloque Redblock</span>
       </div>
 
       <div className="sec-header">
@@ -17,19 +18,16 @@ export default function CutawayAnatomy() {
           Lo que esconde el <em>hierro fundido</em>
         </h2>
         <p className="sec-deck">
-          Al levantar el capó solo ves la coraza exterior. Este corte transversal abre el motor Volvo serie 240 por la mitad para entender cómo cuatro cilindros sincronizados convierten explosiones en giro continuo.
+          Al levantar el capó solo ves la coraza exterior. Este corte transversal anatómicamente exacto muestra las capas reales (tapa → culata de aluminio → junta → bloque de hierro) y el cigüeñal plano 0°–180°–180°–0°.
         </p>
       </div>
 
       <div className="cutaway-grid">
         <figure className="archival-plate" style={{ margin: 0 }}>
-          <img
-            src="/illustrations/cutaway-redblock-engine.jpg"
-            alt="Corte técnico ilustrado del motor Volvo 4 cilindros en línea SOHC Redblock"
-          />
+          <CutawayRedblockSVG />
           <figcaption className="archival-plate-footer">
-            <span>LÁMINA I · MOTOR 4 CILINDROS EN LÍNEA SOHC (ESTILO VOLVO B21 REDBLOCK)</span>
-            <span>ORDEN: 1–3–4–2 · 8 VÁLVULAS</span>
+            <span>ESQUEMA TÉCNICO ANATÓMICO · 4 CILINDROS EN LÍNEA SOHC (VOLVO B21A REDBLOCK)</span>
+            <span>0°–180°–180°–0° · ORDEN 1–3–4–2</span>
           </figcaption>
         </figure>
 
@@ -46,19 +44,13 @@ export default function CutawayAnatomy() {
             </div>
           ))}
 
-          <div
-            className="callout-card"
-            style={{
-              borderLeftColor: 'var(--blueprint)',
-              background: 'var(--paper-sunk)',
-            }}
-          >
+          <div className="callout-card" style={{ borderLeftColor: 'var(--blueprint)', background: 'var(--paper-sunk)' }}>
             <div className="callout-card-top">
-              <h3>¿Por qué los pistones van en parejas?</h3>
-              <span className="callout-tag">Balance mecánico</span>
+              <h3>¿Por qué NO explotan juntos 1 y 4?</h3>
+              <span className="callout-tag">Desfase 360°</span>
             </div>
             <p>
-              Fíjate en la ilustración: los cilindros exteriores (1 y 4) suben juntos mientras los centrales (2 y 3) bajan juntos. Así cada media vuelta del cigüeñal siempre hay un cilindro en fase de explosión entregando empuje suave.
+              Aunque los cilindros exteriores <strong>1 y 4 suben al mismo tiempo</strong> (y 2 y 3 bajan juntos), sus válvulas van <strong>desfasadas 360°</strong>: mientras el cilindro 1 recibe chispa y explota (360°), el cilindro 4 termina el escape (720°/0°). Así cada media vuelta del cigüeñal siempre hay un cilindro entregando empuje suave.
             </p>
           </div>
         </div>

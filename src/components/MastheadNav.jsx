@@ -1,8 +1,18 @@
 import React from 'react';
 import { Moon, Sun } from 'lucide-react';
 
-export default function MastheadNav({ theme, onToggleTheme, exploredCount, totalParts }) {
-  const pct = Math.round((exploredCount / totalParts) * 100);
+const NAV_LINKS = [
+  { href: '#nivel-cero', label: 'Nivel 0' },
+  { href: '#vano-motor', label: 'Capó' },
+  { href: '#chasis-completo', label: 'Chasis' },
+  { href: '#atlas-piezas', label: 'Atlas 36' },
+  { href: '#simuladores', label: 'Simuladores' },
+  { href: '#sintomas-moderno', label: 'Síntomas' },
+  { href: '#evolucion', label: 'Mazda → Robot' },
+];
+
+export default function MastheadNav({ theme, onToggleTheme, progressDone, progressTotal }) {
+  const pct = Math.min(100, Math.round((progressDone / Math.max(1, progressTotal)) * 100));
 
   return (
     <header className="mag-nav">
@@ -11,22 +21,20 @@ export default function MastheadNav({ theme, onToggleTheme, exploredCount, total
           <span className="mag-brand-title">
             PAR <span>MOTOR</span>
           </span>
-          <span className="mag-brand-issue">Piloto Nº 01 · Volvo 240</span>
+          <span className="mag-brand-issue">Edición Nº 01 · Garaje Escuela</span>
         </a>
 
         <nav className="mag-nav-links" aria-label="Secciones de la revista">
-          <a href="#vano-motor">Vano Motor</a>
-          <a href="#chasis-completo">Chasis y Ruedas</a>
-          <a href="#atlas-piezas">Atlas 30 Piezas</a>
-          <a href="#simuladores">Simuladores</a>
-          <a href="#evolucion">Mazda → Robot</a>
+          {NAV_LINKS.map((l) => (
+            <a key={l.href} href={l.href}>
+              {l.label}
+            </a>
+          ))}
         </nav>
 
         <div className="mag-nav-actions">
-          <div className="progress-pill" title="Piezas exploradas en el vano motor">
-            <span>
-              {exploredCount}/{totalParts}
-            </span>
+          <div className="progress-pill" title="Progreso global en PAR MOTOR (Nivel 0, Capó, Chasis y Misiones)">
+            <span>{pct}%</span>
             <span className="progress-pill-bar">
               <i style={{ width: `${pct}%` }} />
             </span>
@@ -37,6 +45,15 @@ export default function MastheadNav({ theme, onToggleTheme, exploredCount, total
           </button>
         </div>
       </div>
+
+      {/* Mobile horizontal sticky quick-jump strip (never hidden!) */}
+      <nav className="mag-mobile-strip" aria-label="Acceso rápido móvil">
+        {NAV_LINKS.map((l) => (
+          <a key={l.href} href={l.href}>
+            {l.label}
+          </a>
+        ))}
+      </nav>
     </header>
   );
 }

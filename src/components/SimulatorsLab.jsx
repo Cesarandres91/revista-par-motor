@@ -1,59 +1,118 @@
-import React, { useState } from 'react';
-import { Sliders } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Sliders, Volume2, VolumeX, Wrench } from 'lucide-react';
 import FourStrokeSim from './simulators/FourStrokeSim';
 import PowertrainSim from './simulators/PowertrainSim';
 import SteeringDiffSim from './simulators/SteeringDiffSim';
 import ControlLoopSim from './simulators/ControlLoopSim';
+import WeightTransferTougeSim from './simulators/WeightTransferTougeSim';
+import { engineAudio } from '../utils/engineAudio';
 
 const SIM_TABS = [
   {
+    id: 'weight-touge',
+    kicker: 'Simulador 05 · Touge & Lluvia',
+    title: 'Pesos, Vaso de Agua y Fricción',
+    subtitle: 'RWD vs. Mazda GVC · Física real',
+  },
+  {
     id: 'four-stroke',
     kicker: 'Simulador 01 · Combustión',
-    title: 'Ciclo de 4 Tiempos',
-    subtitle: 'Carburador Volvo vs. Skyactiv-G',
+    title: 'Ciclo Otto 4 Tiempos',
+    subtitle: 'Chispa APMS · Wiebe · Miller',
   },
   {
     id: 'powertrain',
     kicker: 'Simulador 02 · Transmisión',
-    title: 'Flujo de Potencia y Marchas',
-    subtitle: 'RWD (drift) vs. FWD vs. Eléctrico',
+    title: 'Marchas, Inercia y Cuesta 12 %',
+    subtitle: '5V Volvo · 6V Mazda · EV',
   },
   {
     id: 'steering-diff',
     kicker: 'Simulador 03 · Ruedas y Giro',
-    title: 'Dirección y Diferencial',
-    subtitle: 'Cremallera, Ackermann y curvas',
+    title: 'Dirección 16:1 y Diferencial LSD',
+    subtitle: 'Ackermann · Torsen/Discos · Hielo',
   },
   {
     id: 'control-loop',
-    kicker: 'Simulador 04 · Robótica',
-    title: 'Sensores → ECU → Actuadores',
-    subtitle: 'Del cable mecánico al control PID',
+    kicker: 'Simulador 04 · ECU y Robótica',
+    title: 'Lazo PID y OBD-II en Vivo',
+    subtitle: 'Abierto vs. ECU vs. PID · Fallas',
   },
 ];
 
-export default function SimulatorsLab() {
-  const [activeTab, setActiveTab] = useState('steering-diff');
+export default function SimulatorsLab({ onMissionComplete }) {
+  const sectionRef = useRef(null);
+  const [activeTab, setActiveTab] = useState('weight-touge');
+  const [engMode, setEngMode] = useState(false);
+  const [audioOn, setAudioOn] = useState(false);
+  const [isVisible, setIsVisible] = useState(true);
+
+  // Pause rAF loops & audio cleanly whenever the simulator lab scrolls offscreen
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return undefined;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        const vis = entries[0]?.isIntersecting ?? true;
+        setIsVisible(vis);
+        if (!vis) engineAudio.silence();
+      },
+      { threshold: 0.05 },
+    );
+    obs.observe(el);
+    return () => {
+      obs.disconnect();
+      engineAudio.silence();
+    };
+  }, []);
+
+  const toggleAudio = async () => {
+    const next = !audioOn;
+    const ok = await engineAudio.setEnabled(next);
+    setAudioOn(ok);
+  };
 
   return (
-    <section id="simuladores" className="mag-section">
+    <section id="simuladores" ref={sectionRef} className="mag-section">
       <div className="folio-bar">
         <span className="folio-tag">
-          <Sliders size={14} /> Laboratorio Interactivo en Vivo · 4 Bancos
+          <Sliders size={14} /> Laboratorio Interactivo en Vivo · 5 Bancos Físicos
         </span>
         <span className="folio-num">Pág. 03 — Física en Movimiento</span>
       </div>
 
       <div className="sec-header">
         <h2 className="sec-title">
-          Toca la <em>física del auto</em>
+          Toca la <em>física real</em> del auto
         </h2>
         <p className="sec-deck">
-          Leer teoría ayuda, pero girar el volante para ver la cremallera y el diferencial, cambiar marchas, mover RPM y perturbar un lazo de control fija el conocimiento para siempre.
+          Cinco bancos de ingeniería en tiempo real: empieza en <strong>Modo Guiado</strong> con misiones prácticas o activa el <strong>Modo Banco / Ingeniería</strong> para calibrar ganancias PID, curvas de par/potencia, geometría de chasis e inyección de fallas OBD-II.
         </p>
       </div>
 
-      <div className="sim-tabs sim-tabs-4" role="tablist" aria-label="Selector de simuladores interactivos">
+      <div className="sim-global-bar">
+        <div className="segmented-bar" style={{ maxWidth: 460 }}>
+          <button type="button" className={`seg-btn ${!engMode ? 'active' : ''}`} onClick={() => setEngMode(false)}>
+            Modo Guiado (Misiones)
+          </button>
+          <button type="button" className={`seg-btn ${engMode ? 'active' : ''}`} onClick={() => setEngMode(true)}>
+            <Wrench size={12} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+            Modo Banco / Ingeniería
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className={`audio-toggle-btn ${audioOn ? 'active' : ''}`}
+          onClick={toggleAudio}
+          aria-pressed={audioOn}
+        >
+          {audioOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
+          <span>Sonido de banco (Web Audio): {audioOn ? 'ON' : 'OFF'}</span>
+        </button>
+      </div>
+
+      <div className="sim-tabs sim-tabs-5" role="tablist" aria-label="Selector de simuladores interactivos">
         {SIM_TABS.map((tab) => (
           <button
             key={tab.id}
@@ -70,10 +129,21 @@ export default function SimulatorsLab() {
         ))}
       </div>
 
-      {activeTab === 'four-stroke' && <FourStrokeSim />}
-      {activeTab === 'powertrain' && <PowertrainSim />}
-      {activeTab === 'steering-diff' && <SteeringDiffSim />}
-      {activeTab === 'control-loop' && <ControlLoopSim />}
+      {activeTab === 'weight-touge' && (
+        <WeightTransferTougeSim engMode={engMode} isVisible={isVisible} onMissionComplete={onMissionComplete} />
+      )}
+      {activeTab === 'four-stroke' && (
+        <FourStrokeSim engMode={engMode} isVisible={isVisible} onMissionComplete={onMissionComplete} />
+      )}
+      {activeTab === 'powertrain' && (
+        <PowertrainSim engMode={engMode} isVisible={isVisible} onMissionComplete={onMissionComplete} />
+      )}
+      {activeTab === 'steering-diff' && (
+        <SteeringDiffSim engMode={engMode} isVisible={isVisible} onMissionComplete={onMissionComplete} />
+      )}
+      {activeTab === 'control-loop' && (
+        <ControlLoopSim engMode={engMode} isVisible={isVisible} onMissionComplete={onMissionComplete} />
+      )}
     </section>
   );
 }

@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play } from 'lucide-react';
+import { engineAudio } from '../../utils/engineAudio';
 
 const STROKES = [
   {
@@ -7,28 +8,28 @@ const STROKES = [
     name: '1. Admisión',
     range: [0, 180],
     color: '#4BA3DF',
-    desc: 'El pistón baja como una jeringa, la válvula de admisión se abre y succiona aire fresco (y gasolina atomizada en el Volvo a carburador).',
+    desc: 'El pistón baja aspirando carga fresca. En el Volvo 240 entra mezcla aire-gasolina desde el carburador; en el Mazda 3 entra aire puro y a baja carga puede retrasar el cierre (ciclo Miller).',
   },
   {
     id: 'compresion',
     name: '2. Compresión',
     range: [180, 360],
     color: '#E0A33A',
-    desc: 'Ambas válvulas se cierran y el pistón sube comprimiendo la mezcla a alta presión. En el Mazda 3 Skyactiv-G la gasolina se inyecta directo aquí.',
+    desc: 'Válvulas cerradas: la presión sube siguiendo compresión politrópica. La chispa SIEMPRE salta ANTES del PMS (APMS, 325°–350°) para compensar el tiempo de propagación de llama.',
   },
   {
     id: 'explosion',
-    name: '3. Explosión',
+    name: '3. Combustión / Expansión',
     range: [360, 540],
     color: '#F04E32',
-    desc: 'La bujía dispara un rayo de 25.000 V; la combustión rápida empuja violentamente el pistón hacia abajo y entrega torque útil al cigüeñal.',
+    desc: 'La combustión (curva de Wiebe) alcanza su pico máximo de presión ~10°–15° DESPUÉS del PMS (370°–375°), empujando el pistón con fuerza útil hacia abajo.',
   },
   {
     id: 'escape',
     name: '4. Escape',
     range: [540, 720],
     color: '#9BA3B0',
-    desc: 'Se abre la válvula de escape y el pistón vuelve a subir barriendo los gases quemados hacia el múltiple de escape y el silenciador.',
+    desc: 'Se abre la válvula de escape y el pistón barre los gases hacia el múltiple (4-2-1 en Skyactiv-G) y la Sonda Lambda O₂.',
   },
 ];
 
@@ -40,15 +41,116 @@ function getStrokeInfo(deg) {
   return STROKES[3];
 }
 
-export default function FourStrokeSim() {
+// Dynamic spark timing BTDC (advances from ~10° at idle to ~34° at 6000 RPM)
+function getSparkDeg(rpm) {
+  const advance = 10 + ((Math.max(600, Math.min(6000, rpm)) - 600) / 5400) * 24;
+  return 360 - advance;
+}
+
+// Continuous crank-slider volume & polytropic + Wiebe thermodynamics (zero discontinuities!)
+function computeThermo(deg, rpm, load, fuelMode) {
+  const norm = ((deg % 720) + 720) % 720;
+  const rad = (norm * Math.PI) / 180;
+  const cr = fuelMode === 'volvo' ? 9.3 : 13.0;
+  const dispCc = fuelMode === 'volvo' ? 532 : 499; // per cylinder (2127cc / 1998cc)
+  const strokeMm = fuelMode === 'volvo' ? 80 : 91.2;
+  const rodRatio = 3.4;
+
+  // Exact piston displacement ratio s in [0 (TDC), 1 (BDC)]
+  const s = 0.5 * (1 - Math.cos(rad) + rodRatio - Math.sqrt(rodRatio * rodRatio - Math.sin(rad) * Math.sin(rad)));
+  const vc = dispCc / (cr - 1);
+  const vInst = vc + s * dispCc;
+  const vMax = vc + dispCc;
+
+  const sparkDeg = getSparkDeg(rpm);
+  const nPoly = 1.32;
+  const pIntake = 0.42 + 0.56 * load; // manifold pressure (bar)
+  const pAtm = 1.02;
+
+  // Wiebe combustion burn fraction xb(theta) starting at sparkDeg, duration ~44°
+  const burnDur = 44;
+  let xb = 0;
+  if (norm >= sparkDeg && norm < 540) {
+    const u = Math.min(1, (norm - sparkDeg) / burnDur);
+    xb = 1 - Math.exp(-5 * Math.pow(u, 3));
+  }
+
+  let pressure = pIntake;
+  let tempC = 65;
+
+  if (norm < 180) {
+    // Intake smooth transition from residual exhaust pressure
+    const blend = Math.min(1, norm / 28);
+    pressure = pAtm * (1 - blend) + pIntake * blend;
+    tempC = 190 * (1 - blend) + 72 * blend;
+  } else if (norm < 540) {
+    // Compression + Wiebe heat release + Expansion (100% continuous across 360°!)
+    const pMotor = pIntake * Math.pow(vMax / vInst, nPoly);
+    const maxCombBoost = (fuelMode === 'volvo' ? 37 : 54) * (0.48 + 0.52 * load);
+    // Heat release concentrated around ~372° then expands smoothly with (vc/vInst)^nPoly
+    const combPressure = maxCombBoost * xb * Math.pow(vc / vInst, 1.15);
+    pressure = pMotor + combPressure;
+
+    const tMotor = (72 + 273) * Math.pow(vMax / vInst, nPoly - 1) - 273;
+    const tComb = (fuelMode === 'volvo' ? 1480 : 1620) * xb * Math.pow(vc / vInst, 0.32) * (0.65 + 0.35 * load);
+    tempC = tMotor + tComb;
+
+    // Exhaust blowdown smooth ramp 515° -> 540°
+    if (norm > 515) {
+      const b = (norm - 515) / 25;
+      pressure = pressure * (1 - b) + 1.25 * b;
+      tempC = tempC * (1 - b) + 520 * b;
+    }
+  } else {
+    // Exhaust stroke smooth decay
+    const t = (norm - 540) / 180;
+    pressure = 1.25 - 0.18 * t;
+    tempC = 520 - 110 * t;
+  }
+
+  return {
+    deg: Math.round(norm),
+    stroke: getStrokeInfo(norm),
+    sparkDeg: Math.round(sparkDeg),
+    advanceDeg: Math.round(360 - sparkDeg),
+    volumeCc: Math.round(vInst),
+    pistonMm: (s * strokeMm).toFixed(1),
+    pressure: pressure.toFixed(1),
+    temp: Math.round(tempC),
+  };
+}
+
+// Torque curve helper (N·m) for Engineering Mode Torque vs Power chart
+function engineTorqueNm(rpm, mode) {
+  const x = (rpm - 1000) / 5000;
+  if (mode === 'volvo') {
+    // Volvo B21A: ~170 N·m peak around 3000 RPM, ~107 HP @ 5250 RPM
+    return Math.max(85, 170 * (0.78 + 0.44 * Math.sin(Math.min(1, x) * Math.PI * 0.88)) * (rpm > 5200 ? 1 - (rpm - 5200) / 3600 : 1));
+  }
+  // Mazda 3 Skyactiv-G 2.0: ~213 N·m peak @ 4000 RPM, ~155 HP @ 6000 RPM
+  return Math.max(115, 213 * (0.74 + 0.36 * Math.sin(Math.min(1, x) * Math.PI * 0.94)) * (rpm > 5900 ? 1 - (rpm - 5900) / 2600 : 1));
+}
+
+export default function FourStrokeSim({ engMode, isVisible, onMissionComplete }) {
   const canvasRef = useRef(null);
-  const angleRef = useRef(45);
-  const [rpm, setRpm] = useState(1400);
+  const angleRef = useRef(340);
+  const [rpm, setRpm] = useState(1800);
+  const [load, setLoad] = useState(0.75);
   const [playing, setPlaying] = useState(true);
-  const [fuelMode, setFuelMode] = useState('volvo'); // 'volvo' | 'mazda'
-  const [telemetry, setTelemetry] = useState({ deg: 45, stroke: STROKES[0], pressure: 1.0, temp: 95 });
+  const [manualDeg, setManualDeg] = useState(340);
+  const [fuelMode, setFuelMode] = useState('volvo');
+  const [telemetry, setTelemetry] = useState(() => computeThermo(340, 1800, 0.75, 'volvo'));
+
+  // Recalculate telemetry immediately whenever paused controls change!
+  useEffect(() => {
+    if (!playing) {
+      angleRef.current = manualDeg;
+      setTelemetry(computeThermo(manualDeg, rpm, load, fuelMode));
+    }
+  }, [playing, manualDeg, rpm, load, fuelMode]);
 
   useEffect(() => {
+    if (!isVisible) return undefined;
     let rafId;
     let lastTime = performance.now();
     let uiTick = 0;
@@ -58,14 +160,17 @@ export default function FourStrokeSim() {
       lastTime = now;
 
       if (playing) {
-        // Scale angular speed visually so 600–6000 RPM is clear and smooth to study
-        const degPerSec = 55 + (rpm / 6000) * 580;
+        const degPerSec = 55 + (rpm / 6000) * 560;
         angleRef.current = (angleRef.current + degPerSec * dt) % 720;
+        engineAudio.updateEngine({ rpm, throttle: load, electric: false, tireScrub: 0 });
+      } else {
+        engineAudio.silence();
       }
 
       const deg = angleRef.current;
       const rad = (deg * Math.PI) / 180;
-      const stroke = getStrokeInfo(deg);
+      const thermo = computeThermo(deg, rpm, load, fuelMode);
+      const sparkDeg = thermo.sparkDeg;
 
       const canvas = canvasRef.current;
       if (canvas) {
@@ -73,10 +178,10 @@ export default function FourStrokeSim() {
         const W = canvas.width;
         const H = canvas.height;
         ctx.clearRect(0, 0, W, H);
-
-        // Background subtle engineering grid
         ctx.fillStyle = '#0F1218';
         ctx.fillRect(0, 0, W, H);
+
+        // Engineering Grid
         ctx.strokeStyle = 'rgba(255,255,255,0.045)';
         ctx.lineWidth = 1;
         for (let gx = 0; gx < W; gx += 28) {
@@ -92,45 +197,42 @@ export default function FourStrokeSim() {
           ctx.stroke();
         }
 
-        // Exact crank-slider geometry
         const cx = W * 0.5;
-        const crankY = H * 0.74;
-        const crankR = 54;
-        const rodL = 136;
+        const crankY = H * 0.75;
+        const crankR = 52;
+        const rodL = 132;
         const boreW = 148;
         const cylTop = H * 0.22;
-        const tdcY = crankY - crankR - rodL; // top dead center wrist pin
 
         const crankPinX = cx + Math.sin(rad) * crankR;
         const crankPinY = crankY - Math.cos(rad) * crankR;
         const dx = crankPinX - cx;
         const pinY = crankPinY - Math.sqrt(Math.max(1, rodL * rodL - dx * dx));
         const pistonTopY = pinY - 34;
-        const pistonH = 58;
+        const pistonH = 56;
 
-        // Valve lift curves
-        const intakeLift = deg < 180 ? Math.sin((deg / 180) * Math.PI) * 18 : 0;
-        const exhaustLift = deg >= 540 ? Math.sin(((deg - 540) / 180) * Math.PI) * 18 : 0;
+        // Valve lift: Skyactiv-G low-load Miller extends intake closing to ~212°
+        const intakeClose = fuelMode === 'mazda' && load < 0.55 ? 212 : 185;
+        const intakeLift = deg < intakeClose ? Math.sin((deg / intakeClose) * Math.PI) * 18 : 0;
+        // Slight valve overlap around 710°–12°
+        const exhaustLift = deg >= 535 ? Math.sin(((deg - 535) / 190) * Math.PI) * 18 : 0;
 
-        // Intake and Exhaust Ports
+        // Intake & Exhaust Ports
         ctx.fillStyle = '#1B212C';
-        // Left intake channel
         ctx.beginPath();
-        ctx.roundRect(cx - boreW / 2 - 120, cylTop - 32, 130, 34, 6);
+        ctx.roundRect(cx - boreW / 2 - 124, cylTop - 32, 134, 34, 6);
         ctx.fill();
         ctx.strokeStyle = '#3B4659';
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        // Right exhaust channel
         ctx.beginPath();
-        ctx.roundRect(cx + boreW / 2 - 10, cylTop - 32, 130, 34, 6);
+        ctx.roundRect(cx + boreW / 2 - 10, cylTop - 32, 134, 34, 6);
         ctx.fill();
         ctx.stroke();
 
-        // Fuel delivery visual: Volvo Carburetor Venturi vs Mazda Direct Injector
+        // Fuel Delivery: Carburetor vs Direct Injection
         if (fuelMode === 'volvo') {
-          // Carburetor venturi throat on left intake port
           ctx.fillStyle = '#C9A25B';
           ctx.fillRect(cx - boreW / 2 - 86, cylTop - 56, 36, 26);
           ctx.strokeStyle = '#F2E5C6';
@@ -138,22 +240,17 @@ export default function FourStrokeSim() {
           ctx.strokeRect(cx - boreW / 2 - 86, cylTop - 56, 36, 26);
           ctx.fillStyle = '#F2E5C6';
           ctx.font = '600 10px "JetBrains Mono", monospace';
-          ctx.fillText('CARBURADOR', cx - boreW / 2 - 110, cylTop + 20);
-
-          // Animated fuel droplets entering intake during intake stroke
-          if (deg < 180) {
+          ctx.fillText('CARBURADOR', cx - boreW / 2 - 114, cylTop + 20);
+          if (deg < 185) {
             ctx.fillStyle = 'rgba(75, 163, 223, 0.85)';
             for (let i = 0; i < 6; i++) {
-              const p = ((deg / 180) * 1.4 + i * 0.17) % 1;
-              const px = cx - boreW / 2 - 80 + p * 110;
-              const py = cylTop - 16 + Math.sin(p * 8) * 5;
+              const p = ((deg / 185) * 1.4 + i * 0.17) % 1;
               ctx.beginPath();
-              ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+              ctx.arc(cx - boreW / 2 - 82 + p * 112, cylTop - 16 + Math.sin(p * 8) * 4, 3.2, 0, Math.PI * 2);
               ctx.fill();
             }
           }
         } else {
-          // Mazda 3 Skyactiv-G Direct Injector angled into cylinder head
           ctx.save();
           ctx.translate(cx - 56, cylTop - 44);
           ctx.rotate(0.55);
@@ -164,10 +261,9 @@ export default function FourStrokeSim() {
           ctx.restore();
           ctx.fillStyle = '#FF8B73';
           ctx.font = '600 10px "JetBrains Mono", monospace';
-          ctx.fillText('INYECCIÓN DIRECTA', cx - boreW / 2 - 134, cylTop + 20);
+          ctx.fillText('GDI ~200 BAR', cx - boreW / 2 - 116, cylTop + 20);
 
-          // High-pressure spray mist right inside cylinder during compression
-          if (deg > 210 && deg < 345) {
+          if (deg > 215 && deg < 335) {
             const sprayGrad = ctx.createRadialGradient(cx - 32, cylTop + 8, 2, cx - 8, cylTop + 34, 48);
             sprayGrad.addColorStop(0, 'rgba(255, 195, 70, 0.95)');
             sprayGrad.addColorStop(1, 'rgba(255, 120, 40, 0)');
@@ -181,50 +277,38 @@ export default function FourStrokeSim() {
           }
         }
 
-        // Combustion chamber fluid fill
-        const chamberTop = cylTop;
-        const chamberHeight = Math.max(8, pistonTopY - chamberTop);
+        // Combustion chamber fluid fill driven by real pressure
+        const pRatio = Math.min(1, Number(thermo.pressure) / (fuelMode === 'volvo' ? 52 : 80));
         let chamberColor = 'rgba(75, 163, 223, 0.28)';
         if (deg < 180) {
-          const t = deg / 180;
-          chamberColor = `rgba(75, 163, 223, ${0.15 + t * 0.35})`;
-        } else if (deg < 360) {
-          const t = (deg - 180) / 180;
-          const r = Math.round(75 + t * 175);
-          const g = Math.round(163 - t * 20);
-          const b = Math.round(223 - t * 180);
-          chamberColor = `rgba(${r}, ${g}, ${b}, ${0.3 + t * 0.45})`;
+          chamberColor = `rgba(75, 163, 223, ${0.18 + (deg / 180) * 0.34})`;
+        } else if (deg < sparkDeg) {
+          const t = (deg - 180) / Math.max(1, sparkDeg - 180);
+          chamberColor = `rgba(${Math.round(75 + t * 175)}, ${Math.round(163 - t * 20)}, ${Math.round(223 - t * 180)}, ${0.28 + t * 0.44})`;
         } else if (deg < 540) {
-          const t = (deg - 360) / 180;
-          const intensity = Math.max(0.18, 1 - t * 0.85);
-          chamberColor = `rgba(240, 82, 42, ${intensity * 0.82})`;
+          chamberColor = `rgba(240, ${Math.round(140 - pRatio * 80)}, 42, ${0.2 + pRatio * 0.72})`;
         } else {
-          const t = (deg - 540) / 180;
-          chamberColor = `rgba(148, 156, 168, ${0.42 * (1 - t * 0.55)})`;
+          chamberColor = `rgba(148, 156, 168, ${0.42 * (1 - ((deg - 540) / 180) * 0.55)})`;
         }
-
         ctx.fillStyle = chamberColor;
-        ctx.fillRect(cx - boreW / 2 + 4, chamberTop, boreW - 8, chamberHeight);
+        ctx.fillRect(cx - boreW / 2 + 4, cylTop, boreW - 8, Math.max(8, pistonTopY - cylTop));
 
-        // Exhaust puff moving right during exhaust stroke
-        if (deg >= 540) {
+        // Exhaust gas stream
+        if (deg >= 535) {
           ctx.fillStyle = 'rgba(180, 186, 196, 0.55)';
           for (let i = 0; i < 6; i++) {
-            const p = (((deg - 540) / 180) * 1.4 + i * 0.17) % 1;
-            const px = cx + boreW / 2 - 6 + p * 118;
-            const py = cylTop - 16 + Math.cos(p * 7) * 5;
+            const p = (((deg - 535) / 185) * 1.4 + i * 0.17) % 1;
             ctx.beginPath();
-            ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+            ctx.arc(cx + boreW / 2 - 6 + p * 118, cylTop - 16 + Math.cos(p * 7) * 4, 4.2, 0, Math.PI * 2);
             ctx.fill();
           }
         }
 
-        // Cylinder cast-iron block walls (Redblock exterior accent!)
+        // Cylinder block walls
         const wallW = 16;
         ctx.fillStyle = '#363C47';
         ctx.fillRect(cx - boreW / 2 - wallW, cylTop, wallW, crankY - cylTop - 16);
         ctx.fillRect(cx + boreW / 2, cylTop, wallW, crankY - cylTop - 16);
-        // Signature Redblock outer paint stripe
         ctx.fillStyle = fuelMode === 'volvo' ? '#D9381E' : '#5E6878';
         ctx.fillRect(cx - boreW / 2 - wallW - 5, cylTop + 18, 5, crankY - cylTop - 42);
         ctx.fillRect(cx + boreW / 2 + wallW, cylTop + 18, 5, crankY - cylTop - 42);
@@ -233,7 +317,7 @@ export default function FourStrokeSim() {
         ctx.fillStyle = '#4B5361';
         ctx.fillRect(cx - boreW / 2 - wallW, cylTop - 12, boreW + wallW * 2, 12);
 
-        // Spark Plug at center top
+        // Spark Plug
         ctx.fillStyle = '#ECE7DA';
         ctx.fillRect(cx - 7, cylTop - 52, 14, 34);
         ctx.fillStyle = '#9BA3B0';
@@ -241,73 +325,53 @@ export default function FourStrokeSim() {
         ctx.fillStyle = '#D7DCE4';
         ctx.fillRect(cx - 3, cylTop - 10, 6, 12);
 
-        // Spark Flash near 355°–385°
-        if (deg >= 352 && deg <= 395) {
-          const sparkAlpha = 1 - Math.abs(deg - 365) / 30;
-          const grad = ctx.createRadialGradient(cx, cylTop + 8, 2, cx, cylTop + 14, 46);
+        // BTDC SPARK FLASH right at sparkDeg (325°–350° BEFORE TDC!)
+        if (deg >= sparkDeg - 4 && deg <= sparkDeg + 22) {
+          const sparkAlpha = 1 - Math.abs(deg - sparkDeg) / 22;
+          const grad = ctx.createRadialGradient(cx, cylTop + 8, 2, cx, cylTop + 12, 46);
           grad.addColorStop(0, `rgba(255, 255, 255, ${Math.max(0, sparkAlpha)})`);
-          grad.addColorStop(0.35, `rgba(110, 210, 255, ${Math.max(0, sparkAlpha * 0.9)})`);
+          grad.addColorStop(0.35, `rgba(110, 210, 255, ${Math.max(0, sparkAlpha * 0.92)})`);
           grad.addColorStop(1, 'rgba(240, 78, 50, 0)');
           ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.arc(cx, cylTop + 14, 46, 0, Math.PI * 2);
+          ctx.arc(cx, cylTop + 12, 46, 0, Math.PI * 2);
           ctx.fill();
         }
 
-        // Intake Valve (left)
-        const ivx = cx - 40;
-        ctx.strokeStyle = '#D2D8E0';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(ivx, cylTop - 56 + intakeLift);
-        ctx.lineTo(ivx, cylTop + 2 + intakeLift);
-        ctx.stroke();
-        ctx.fillStyle = intakeLift > 1 ? '#4BA3DF' : '#CFD6E0';
-        ctx.beginPath();
-        ctx.moveTo(ivx - 16, cylTop + 2 + intakeLift);
-        ctx.lineTo(ivx + 16, cylTop + 2 + intakeLift);
-        ctx.lineTo(ivx + 11, cylTop - 3 + intakeLift);
-        ctx.lineTo(ivx - 11, cylTop - 3 + intakeLift);
-        ctx.closePath();
-        ctx.fill();
+        // Intake & Exhaust Valves
+        const drawValve = (vx, lift, openColor) => {
+          ctx.strokeStyle = '#D2D8E0';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(vx, cylTop - 54 + lift);
+          ctx.lineTo(vx, cylTop + 2 + lift);
+          ctx.stroke();
+          ctx.fillStyle = lift > 1 ? openColor : '#CFD6E0';
+          ctx.beginPath();
+          ctx.moveTo(vx - 16, cylTop + 2 + lift);
+          ctx.lineTo(vx + 16, cylTop + 2 + lift);
+          ctx.lineTo(vx + 11, cylTop - 3 + lift);
+          ctx.lineTo(vx - 11, cylTop - 3 + lift);
+          ctx.closePath();
+          ctx.fill();
+        };
+        drawValve(cx - 40, intakeLift, '#4BA3DF');
+        drawValve(cx + 40, exhaustLift, '#E0A33A');
 
-        // Exhaust Valve (right)
-        const evx = cx + 40;
-        ctx.strokeStyle = '#D2D8E0';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(evx, cylTop - 56 + exhaustLift);
-        ctx.lineTo(evx, cylTop + 2 + exhaustLift);
-        ctx.stroke();
-        ctx.fillStyle = exhaustLift > 1 ? '#E0A33A' : '#CFD6E0';
-        ctx.beginPath();
-        ctx.moveTo(evx - 16, cylTop + 2 + exhaustLift);
-        ctx.lineTo(evx + 16, cylTop + 2 + exhaustLift);
-        ctx.lineTo(evx + 11, cylTop - 3 + exhaustLift);
-        ctx.lineTo(evx - 11, cylTop - 3 + exhaustLift);
-        ctx.closePath();
-        ctx.fill();
-
-        // Crankcase circle housing
+        // Crankcase & Crankshaft
         ctx.strokeStyle = '#2B313C';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(cx, crankY, crankR + 28, 0, Math.PI * 2);
+        ctx.arc(cx, crankY, crankR + 26, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Crankshaft counterweight
         ctx.save();
         ctx.translate(cx, crankY);
         ctx.rotate(rad);
         ctx.fillStyle = '#4B5260';
         ctx.beginPath();
-        ctx.arc(0, 14, 34, 0, Math.PI);
+        ctx.arc(0, 14, 33, 0, Math.PI);
         ctx.fill();
-        ctx.strokeStyle = '#9AA3B2';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        // Crank arm
         ctx.fillStyle = '#757E8F';
         ctx.beginPath();
         ctx.roundRect(-10, -crankR - 8, 20, crankR + 22, 8);
@@ -329,7 +393,6 @@ export default function FourStrokeSim() {
         ctx.lineTo(crankPinX, crankPinY);
         ctx.stroke();
 
-        // Crank center & crankpin bolts
         ctx.fillStyle = '#D9381E';
         ctx.beginPath();
         ctx.arc(crankPinX, crankPinY, 8, 0, Math.PI * 2);
@@ -339,7 +402,7 @@ export default function FourStrokeSim() {
         ctx.arc(cx, crankY, 10, 0, Math.PI * 2);
         ctx.fill();
 
-        // Piston body
+        // Piston & Compression Rings
         const pGrad = ctx.createLinearGradient(cx - boreW / 2, 0, cx + boreW / 2, 0);
         pGrad.addColorStop(0, '#8A93A2');
         pGrad.addColorStop(0.45, '#E4E8EE');
@@ -348,11 +411,6 @@ export default function FourStrokeSim() {
         ctx.beginPath();
         ctx.roundRect(cx - boreW / 2 + 6, pistonTopY, boreW - 12, pistonH, 4);
         ctx.fill();
-        ctx.strokeStyle = '#2B303A';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        // Piston compression rings
         ctx.strokeStyle = '#1E222B';
         ctx.lineWidth = 2.2;
         for (let r = 0; r < 3; r++) {
@@ -361,127 +419,120 @@ export default function FourStrokeSim() {
           ctx.lineTo(cx + boreW / 2 - 7, pistonTopY + 10 + r * 6);
           ctx.stroke();
         }
-
-        // Wrist pin
         ctx.fillStyle = '#333945';
         ctx.beginPath();
-        ctx.arc(cx, pinY, 9, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#D7DCE4';
-        ctx.beginPath();
-        ctx.arc(cx, pinY, 4, 0, Math.PI * 2);
+        ctx.arc(cx, pinY, 8.5, 0, Math.PI * 2);
         ctx.fill();
 
-        // Minimal canvas labels (Ports & Stroke Badge)
-        ctx.font = '700 11px "JetBrains Mono", monospace';
+        // Labels
+        ctx.font = '700 10.5px "JetBrains Mono", monospace';
         ctx.fillStyle = '#4BA3DF';
-        ctx.fillText('ADMISIÓN →', cx - boreW / 2 - 110, cylTop - 12);
+        ctx.fillText('ADMISIÓN →', cx - boreW / 2 - 114, cylTop - 12);
         ctx.fillStyle = '#E0A33A';
         ctx.fillText('ESCAPE →', cx + boreW / 2 + 24, cylTop - 12);
 
-        // Stroke badge top right
-        ctx.fillStyle = stroke.color;
-        ctx.fillRect(W - 168, 16, 150, 26);
-        ctx.fillStyle = '#FFFDF9';
-        ctx.font = '700 12px "JetBrains Mono", monospace';
-        ctx.fillText(stroke.name.toUpperCase(), W - 156, 33);
-
-        // Compression ratio badge top left
+        // Top Left & Right HUD Badges
         ctx.fillStyle = 'rgba(255,255,255,0.08)';
-        ctx.fillRect(16, 16, 180, 26);
+        ctx.fillRect(14, 14, 212, 26);
         ctx.fillStyle = '#E8E3D8';
-        ctx.font = '600 11px "JetBrains Mono", monospace';
+        ctx.font = '600 10.5px "JetBrains Mono", monospace';
         ctx.fillText(
-          fuelMode === 'volvo' ? 'VOLVO B21 · COMP. 9,3:1' : 'MAZDA SKYACTIV · 13,0:1',
-          24,
-          33,
+          fuelMode === 'volvo' ? 'VOLVO B21 · 9,3:1 · CARBURADOR' : 'MAZDA SKYACTIV-G · 13,0:1 · GDI',
+          22,
+          31,
         );
 
-        // Bottom crank angle dial
+        ctx.fillStyle = thermo.stroke.color;
+        ctx.fillRect(W - 188, 14, 174, 26);
+        ctx.fillStyle = '#FFFDF9';
+        ctx.font = '700 11px "JetBrains Mono", monospace';
+        ctx.fillText(thermo.stroke.name.toUpperCase(), W - 178, 31);
+
+        // Spark advance callout
+        ctx.fillStyle = '#6ED2FF';
+        ctx.font = '600 10px "JetBrains Mono", monospace';
+        ctx.fillText(`CHISPA APMS: ${thermo.advanceDeg}° ANTES DEL PMS (${thermo.sparkDeg}°)`, 16, H - 30);
+
+        // Bottom Physical Units (mm & cm³, NO pixels!)
         ctx.fillStyle = '#8F98A8';
         ctx.font = '600 10px "JetBrains Mono", monospace';
-        ctx.fillText('CIGÜEÑAL (2 VUELTAS = 720° POR CICLO)', 16, H - 14);
-        ctx.fillText(`PMS: ${Math.round(tdcY)}px`, W - 92, H - 14);
+        ctx.fillText(`CARRERA PISTÓN: ${thermo.pistonMm} mm · VOLUMEN INSTANTÁNEO: ${thermo.volumeCc} cm³`, 16, H - 12);
       }
 
-      // Throttle React state updates to ~15fps for crisp UI telemetry
       uiTick += dt;
       if (uiTick > 0.065) {
         uiTick = 0;
-        const compMult = fuelMode === 'volvo' ? 1 : 1.38;
-        let pressure = 0.85;
-        let temp = 90;
-        if (deg < 180) {
-          pressure = 0.85;
-          temp = 70;
-        } else if (deg < 360) {
-          const t = (deg - 180) / 180;
-          pressure = 1 + t * t * 11 * compMult;
-          temp = 85 + t * 280;
-        } else if (deg < 540) {
-          const t = (deg - 360) / 180;
-          pressure = Math.max(2.5, (42 * compMult) * Math.exp(-t * 3.1));
-          temp = Math.max(520, 1850 * Math.exp(-t * 1.4));
-        } else {
-          pressure = 1.25;
-          temp = 480;
-        }
-        setTelemetry({
-          deg: Math.round(deg),
-          stroke,
-          pressure: pressure.toFixed(1),
-          temp: Math.round(temp),
-        });
+        setTelemetry(thermo);
+        if (playing) setManualDeg(Math.round(deg));
       }
 
       rafId = requestAnimationFrame(draw);
     };
 
     rafId = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(rafId);
-  }, [rpm, playing, fuelMode]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      engineAudio.silence();
+    };
+  }, [rpm, load, playing, fuelMode, isVisible]);
 
   const jumpToStroke = (startDeg) => {
     setPlaying(false);
-    angleRef.current = startDeg + 55;
-    const stroke = getStrokeInfo(angleRef.current);
-    setTelemetry((prev) => ({ ...prev, deg: Math.round(angleRef.current), stroke }));
+    const target = startDeg === 180 ? getSparkDeg(rpm) : startDeg + 55;
+    angleRef.current = target;
+    setManualDeg(Math.round(target));
+    setTelemetry(computeThermo(target, rpm, load, fuelMode));
   };
+
+  // Precomputed Torque vs Power curve points for Engineering Mode SVG
+  const dynoCurves = useMemo(() => {
+    const pts = [];
+    for (let r = 1000; r <= 6500; r += 250) {
+      const tNm = engineTorqueNm(r, fuelMode);
+      const tLbFt = tNm * 0.73756;
+      const hp = (tLbFt * r) / 5252;
+      const kw = (tNm * r) / 9549;
+      pts.push({ r, tNm, tLbFt, hp, kw });
+    }
+    return pts;
+  }, [fuelMode]);
 
   return (
     <div className="sim-panel">
       <div className="sim-canvas-stage">
-        <canvas ref={canvasRef} width={640} height={430} aria-label="Simulador animado del ciclo Otto de 4 tiempos" />
+        <canvas ref={canvasRef} width={640} height={430} aria-label="Simulador termodinámico del ciclo Otto de 4 tiempos" />
 
         <div className="sim-telemetry-bar">
           <div className="telemetry-box">
-            <small>Fase activa</small>
-            <strong style={{ color: telemetry.stroke.color }}>{telemetry.stroke.name}</strong>
+            <small>Fase / Ángulo</small>
+            <strong style={{ color: telemetry.stroke.color }}>{telemetry.deg}° / 720°</strong>
           </div>
           <div className="telemetry-box">
-            <small>Ángulo cigüeñal</small>
-            <strong>{telemetry.deg}° / 720°</strong>
+            <small>Avance chispa</small>
+            <strong style={{ color: '#6ED2FF' }}>{telemetry.advanceDeg}° APMS</strong>
           </div>
           <div className="telemetry-box">
-            <small>Presión cámara</small>
+            <small>Presión (Wiebe)</small>
             <strong>{telemetry.pressure} bar</strong>
           </div>
           <div className="telemetry-box">
-            <small>Temp. instantánea</small>
-            <strong>{telemetry.temp} °C</strong>
+            <small>Temp. / Volumen</small>
+            <strong>
+              {telemetry.temp} °C · {telemetry.volumeCc} cc
+            </strong>
           </div>
         </div>
       </div>
 
       <div className="sim-controls-col">
         <div>
-          <span className="dossier-block-label">Simulador 01 · Ciclo Otto</span>
-          <h3>Cómo respira y explota un cilindro</h3>
+          <span className="dossier-block-label">Simulador 01 · Termodinámica Real (Wiebe)</span>
+          <h3>Cómo respira, adelanta chispa y explota un cilindro</h3>
         </div>
 
         <div className="control-group">
           <div className="control-label-row">
-            <span>Arquitectura de inyección</span>
+            <span>Motor de laboratorio</span>
           </div>
           <div className="segmented-bar">
             <button
@@ -489,21 +540,24 @@ export default function FourStrokeSim() {
               className={`seg-btn ${fuelMode === 'volvo' ? 'active' : ''}`}
               onClick={() => setFuelMode('volvo')}
             >
-              Volvo 240 · Carburador
+              Volvo 240 · Carburador (9,3:1)
             </button>
             <button
               type="button"
               className={`seg-btn ${fuelMode === 'mazda' ? 'active' : ''}`}
-              onClick={() => setFuelMode('mazda')}
+              onClick={() => {
+                setFuelMode('mazda');
+                if (onMissionComplete) onMissionComplete('sim1-mazda');
+              }}
             >
-              Mazda 3 · Skyactiv-G
+              Mazda 3 · Skyactiv-G (13:1)
             </button>
           </div>
         </div>
 
         <div className="control-group">
           <div className="control-label-row">
-            <span>Régimen del motor</span>
+            <span>Régimen del motor (adelanta chispa APMS)</span>
             <span>{rpm.toLocaleString('es-419')} RPM</span>
           </div>
           <input
@@ -518,7 +572,23 @@ export default function FourStrokeSim() {
 
         <div className="control-group">
           <div className="control-label-row">
-            <span>Control paso a paso (congela un tiempo)</span>
+            <span>Carga / Acelerador (varía presión y ciclo Miller)</span>
+            <span>{Math.round(load * 100)} %</span>
+          </div>
+          <input
+            type="range"
+            min={20}
+            max={100}
+            step={5}
+            value={Math.round(load * 100)}
+            onChange={(e) => setLoad(Number(e.target.value) / 100)}
+          />
+        </div>
+
+        <div className="control-group">
+          <div className="control-label-row">
+            <span>Inspección paso a paso (0°–720° · paso 1°)</span>
+            <span>{playing ? 'En marcha' : `Pausado en ${manualDeg}°`}</span>
           </div>
           <div className="segmented-bar">
             <button type="button" className="seg-btn" onClick={() => setPlaying((p) => !p)}>
@@ -532,10 +602,21 @@ export default function FourStrokeSim() {
                 className={`seg-btn ${telemetry.stroke.id === st.id ? 'active' : ''}`}
                 onClick={() => jumpToStroke(st.range[0])}
               >
-                {st.name.split('. ')[1]}
+                {st.name.split('. ')[1].split(' ')[0]}
               </button>
             ))}
           </div>
+          {!playing && (
+            <input
+              type="range"
+              min={0}
+              max={719}
+              step={1}
+              value={manualDeg}
+              onChange={(e) => setManualDeg(Number(e.target.value))}
+              aria-label="Ángulo exacto del cigüeñal grado a grado"
+            />
+          )}
         </div>
 
         <div className="phase-explain-box" style={{ borderLeftColor: telemetry.stroke.color }}>
@@ -543,9 +624,58 @@ export default function FourStrokeSim() {
           <p>{telemetry.stroke.desc}</p>
         </div>
 
-        <p className="dossier-text" style={{ fontSize: '0.82rem' }}>
-          <strong>Diferencia clave al cambiar de modo:</strong> en el <strong>Volvo 240</strong> el carburador mezcla aire y gasolina afuera, antes de la válvula; en el <strong>Mazda 3 2026</strong> entra aire puro y un inyector dispara gasolina directo dentro de la cámara a enorme presión, logrando mayor compresión y eficiencia.
-        </p>
+        {engMode && (
+          <div className="eng-drawer">
+            <h4 className="dossier-block-label">Modo Ingeniería · Curva Torque vs. Potencia (cruce 5.252 RPM) &amp; Miller</h4>
+            <svg viewBox="0 0 360 132" width="100%" className="mini-dyno-svg" aria-label="Curva de Torque y Potencia con cruce exacto a 5252 RPM">
+              <rect width="360" height="132" fill="#0E1117" rx="4" />
+              {/* 5252 RPM Crossover Line */}
+              {(() => {
+                const xCross = 28 + ((5252 - 1000) / 5500) * 316;
+                return (
+                  <g>
+                    <line x1={xCross} y1="12" x2={xCross} y2="112" stroke="#E0A33A" strokeWidth="1.2" strokeDasharray="3 3" />
+                    <text x={xCross - 4} y="22" textAnchor="end" fill="#E0A33A" fontSize="8.5" fontFamily="JetBrains Mono, monospace">
+                      5.252 RPM
+                    </text>
+                  </g>
+                );
+              })()}
+              {/* Torque lb-ft polyline */}
+              <polyline
+                fill="none"
+                stroke="#4BA3DF"
+                strokeWidth="2.2"
+                points={dynoCurves
+                  .map((p) => {
+                    const x = 28 + ((p.r - 1000) / 5500) * 316;
+                    const y = 112 - (p.tLbFt / 200) * 92;
+                    return `${x.toFixed(1)},${y.toFixed(1)}`;
+                  })
+                  .join(' ')}
+              />
+              {/* Power HP polyline */}
+              <polyline
+                fill="none"
+                stroke="#F04E32"
+                strokeWidth="2.2"
+                points={dynoCurves
+                  .map((p) => {
+                    const x = 28 + ((p.r - 1000) / 5500) * 316;
+                    const y = 112 - (p.hp / 200) * 92;
+                    return `${x.toFixed(1)},${y.toFixed(1)}`;
+                  })
+                  .join(' ')}
+              />
+              <text x="32" y="125" fill="#4BA3DF" fontSize="8.5" fontFamily="JetBrains Mono, monospace">■ TORQUE (lb·ft)</text>
+              <text x="148" y="125" fill="#F04E32" fontSize="8.5" fontFamily="JetBrains Mono, monospace">■ POTENCIA (HP)</text>
+              <text x="274" y="125" fill="#8F98A8" fontSize="8.5" fontFamily="JetBrains Mono, monospace">1k → 6,5k RPM</text>
+            </svg>
+            <p className="dossier-text" style={{ fontSize: '0.79rem', marginTop: 6 }}>
+              <strong>Cruce de válvulas (~720°/0°) vs. Ciclo Miller (~180°–220°):</strong> el cruce ocurre en PMS al final del escape para barrer gases; el <strong>cierre tardío de admisión (Miller)</strong> en el Skyactiv-G a baja carga deja abierta la admisión tras el PMI reduciendo compresión efectiva sin detonación, sumado al enfriamiento por evaporación GDI y al múltiple 4-2-1.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

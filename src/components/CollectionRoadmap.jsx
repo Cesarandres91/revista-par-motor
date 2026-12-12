@@ -7,9 +7,9 @@ export default function CollectionRoadmap() {
     <section id="coleccion" className="mag-section">
       <div className="folio-bar">
         <span className="folio-tag">
-          <BookMarked size={14} /> Plan Editorial Completo · 8 Números
+          <BookMarked size={14} /> Colección Completa · 8 Números
         </span>
-        <span className="folio-num">Contraportada — Mapa de la Colección</span>
+        <span className="folio-num">Contraportada — Mapa Editorial PAR MOTOR</span>
       </div>
 
       <div className="sec-header">
@@ -17,7 +17,7 @@ export default function CollectionRoadmap() {
           La ruta completa: <em>del tornillo al robot</em>
         </h2>
         <p className="sec-deck">
-          Este piloto valida el estilo editorial, las fotografías con puntos clicables, las láminas ilustradas y los simuladores interactivos. Una vez aprobado el formato, la colección escalará a estos 8 números completos.
+          Cada número profundiza un eslabón de la ingeniería automotriz y la cultura de conducción hasta llevarte desde el primer vistazo al capó hacia la electrónica, el taller y la robótica moderna.
         </p>
       </div>
 
@@ -25,13 +25,13 @@ export default function CollectionRoadmap() {
         {MAGAZINE_ROADMAP.map((item) => (
           <article
             key={item.issue}
-            className={`issue-card ${item.status === 'piloto' ? 'active-pilot' : ''}`}
+            className={`issue-card ${item.status === 'activo' ? 'active-pilot' : ''}`}
           >
             <div>
               <div className="issue-card-top">
                 <span className="issue-number">{item.issue}</span>
-                <span className={`issue-status ${item.status}`}>
-                  {item.status === 'piloto' ? 'Piloto Activo' : 'En plan'}
+                <span className={`issue-status ${item.status === 'activo' ? 'piloto' : 'proximo'}`}>
+                  {item.status === 'activo' ? 'En lectura' : 'Próximo'}
                 </span>
               </div>
               <div className="issue-era">{item.era}</div>
