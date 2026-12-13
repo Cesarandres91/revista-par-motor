@@ -5,9 +5,16 @@ import PowertrainSim from './simulators/PowertrainSim';
 import SteeringDiffSim from './simulators/SteeringDiffSim';
 import ControlLoopSim from './simulators/ControlLoopSim';
 import WeightTransferTougeSim from './simulators/WeightTransferTougeSim';
+import ParkingSim from './simulators/ParkingSim';
 import { engineAudio } from '../utils/engineAudio';
 
 const SIM_TABS = [
+  {
+    id: 'parking-sim',
+    kicker: 'Simulador 06 · Conducción Real',
+    title: 'Estacionamiento Mazda 3',
+    subtitle: '6 desafíos · Escala 1:1 (4,66 m)',
+  },
   {
     id: 'weight-touge',
     kicker: 'Simulador 05 · Touge & Lluvia',
@@ -40,9 +47,11 @@ const SIM_TABS = [
   },
 ];
 
-export default function SimulatorsLab({ onMissionComplete }) {
+export default function SimulatorsLab({ activeTab: controlledTab, onChangeTab, onMissionComplete, onOpenGame }) {
   const sectionRef = useRef(null);
-  const [activeTab, setActiveTab] = useState('weight-touge');
+  const [localTab, setLocalTab] = useState('parking-sim');
+  const activeTab = controlledTab ?? localTab;
+  const setActiveTab = onChangeTab ?? setLocalTab;
   const [engMode, setEngMode] = useState(false);
   const [audioOn, setAudioOn] = useState(false);
   const [isVisible, setIsVisible] = useState(true);
@@ -76,7 +85,7 @@ export default function SimulatorsLab({ onMissionComplete }) {
     <section id="simuladores" ref={sectionRef} className="mag-section">
       <div className="folio-bar">
         <span className="folio-tag">
-          <Sliders size={14} /> Laboratorio Interactivo en Vivo · 5 Bancos Físicos
+          <Sliders size={14} /> Laboratorio Interactivo en Vivo · 6 Bancos Físicos
         </span>
         <span className="folio-num">Pág. 03 — Física en Movimiento</span>
       </div>
@@ -86,7 +95,7 @@ export default function SimulatorsLab({ onMissionComplete }) {
           Toca la <em>física real</em> del auto
         </h2>
         <p className="sec-deck">
-          Cinco bancos de ingeniería en tiempo real: empieza en <strong>Modo Guiado</strong> con misiones prácticas o activa el <strong>Modo Banco / Ingeniería</strong> para calibrar ganancias PID, curvas de par/potencia, geometría de chasis e inyección de fallas OBD-II.
+          Seis bancos de ingeniería y conducción en tiempo real: empieza en <strong>Modo Guiado</strong> con misiones prácticas —incluyendo los <strong>6 desafíos de estacionamiento con el Mazda 3 a escala 1:1 y línea ideal</strong>— o activa el <strong>Modo Banco / Ingeniería</strong> para ver radios Ackermann, ganancias PID, curvas de par/potencia e inyección de fallas OBD-II.
         </p>
       </div>
 
@@ -112,7 +121,7 @@ export default function SimulatorsLab({ onMissionComplete }) {
         </button>
       </div>
 
-      <div className="sim-tabs sim-tabs-5" role="tablist" aria-label="Selector de simuladores interactivos">
+      <div className="sim-tabs sim-tabs-6" role="tablist" aria-label="Selector de simuladores interactivos">
         {SIM_TABS.map((tab) => (
           <button
             key={tab.id}
@@ -129,6 +138,9 @@ export default function SimulatorsLab({ onMissionComplete }) {
         ))}
       </div>
 
+      {activeTab === 'parking-sim' && (
+        <ParkingSim engMode={engMode} isVisible={isVisible} onMissionComplete={onMissionComplete} onOpenGame={onOpenGame} />
+      )}
       {activeTab === 'weight-touge' && (
         <WeightTransferTougeSim engMode={engMode} isVisible={isVisible} onMissionComplete={onMissionComplete} />
       )}

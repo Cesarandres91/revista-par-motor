@@ -155,6 +155,25 @@ class EngineAudioSynth {
     }
   }
 
+  playParkBeep(urgent = false) {
+    if (!this.enabled || !this.ctx) return;
+    try {
+      const t = this.ctx.currentTime;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(urgent ? 1680 : 1240, t);
+      g.gain.setValueAtTime(urgent ? 0.09 : 0.055, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + (urgent ? 0.09 : 0.07));
+      o.connect(g);
+      g.connect(this.ctx.destination);
+      o.start(t);
+      o.stop(t + 0.095);
+    } catch {
+      // Ignore beep failure
+    }
+  }
+
   silence() {
     if (this.ctx && this.master) {
       this.master.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.04);

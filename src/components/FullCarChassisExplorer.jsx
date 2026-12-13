@@ -20,7 +20,7 @@ import ClutchParkingLab from './ClutchParkingLab';
 
 const LAYER_COLOR = Object.fromEntries(CHASSIS_LAYERS.map((l) => [l.id, l.color]));
 
-export default function FullCarChassisExplorer({ onOpenAtlasPart, onExploreChassis, onOpenLightbox }) {
+export default function FullCarChassisExplorer({ onOpenAtlasPart, onExploreChassis, onOpenLightbox, onOpenParkingSim }) {
   const [selectedId, setSelectedId] = useState(CHASSIS_NODES[3].id);
   const [activeLayer, setActiveLayer] = useState('all');
   const [showAllLinks, setShowAllLinks] = useState(true);
@@ -548,7 +548,7 @@ export default function FullCarChassisExplorer({ onOpenAtlasPart, onExploreChass
       </div>
 
       {/* Practical Driving Lab: Clutch Bite Point + Anti-Panic Hill Start + Parallel Parking */}
-      <ClutchParkingLab />
+      <ClutchParkingLab onOpenParkingSim={onOpenParkingSim} />
     </section>
   );
 }

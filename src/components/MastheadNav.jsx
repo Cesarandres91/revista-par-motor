@@ -1,5 +1,5 @@
 import React from 'react';
-import { Moon, Sun } from 'lucide-react';
+import { Gamepad2, Moon, Sun } from 'lucide-react';
 
 const NAV_LINKS = [
   { href: '#nivel-cero', label: 'Nivel 0' },
@@ -11,7 +11,7 @@ const NAV_LINKS = [
   { href: '#evolucion', label: 'Mazda → Robot' },
 ];
 
-export default function MastheadNav({ theme, onToggleTheme, progressDone, progressTotal }) {
+export default function MastheadNav({ theme, onToggleTheme, progressDone, progressTotal, onOpenGame }) {
   const pct = Math.min(100, Math.round((progressDone / Math.max(1, progressTotal)) * 100));
 
   return (
@@ -26,7 +26,7 @@ export default function MastheadNav({ theme, onToggleTheme, progressDone, progre
 
         <nav className="mag-nav-links" aria-label="Secciones de la revista">
           {NAV_LINKS.map((l) => (
-            <a key={l.href} href={l.href}>
+            <a key={l.label} href={l.href}>
               {l.label}
             </a>
           ))}
@@ -39,6 +39,17 @@ export default function MastheadNav({ theme, onToggleTheme, progressDone, progre
               <i style={{ width: `${pct}%` }} />
             </span>
           </div>
+          {onOpenGame && (
+            <button
+              type="button"
+              className="play-game-btn"
+              onClick={() => onOpenGame('parking')}
+              title="Jugar al simulador móvil de Estacionamiento y Curvas (Mazda 3)"
+            >
+              <Gamepad2 size={14} />
+              <span>Jugar</span>
+            </button>
+          )}
           <button type="button" className="theme-btn" onClick={onToggleTheme}>
             {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
             <span>{theme === 'light' ? 'Taller' : 'Papel'}</span>
@@ -49,7 +60,7 @@ export default function MastheadNav({ theme, onToggleTheme, progressDone, progre
       {/* Mobile horizontal sticky quick-jump strip (never hidden!) */}
       <nav className="mag-mobile-strip" aria-label="Acceso rápido móvil">
         {NAV_LINKS.map((l) => (
-          <a key={l.href} href={l.href}>
+          <a key={l.label} href={l.href}>
             {l.label}
           </a>
         ))}

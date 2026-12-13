@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { AlertCircle, Car, ParkingCircle } from 'lucide-react';
 import DrivingPlatesSVG from './illustrations/DrivingPlatesSVG';
 
-export default function ClutchParkingLab() {
+export default function ClutchParkingLab({ onOpenParkingSim }) {
   const [pedal, setPedal] = useState(55); // 100% = pressed to floor (disengaged), 0% = released (engaged)
   const [gas, setGas] = useState(25);
   const [slope, setSlope] = useState('hill'); // 'flat' | 'hill'
@@ -141,6 +141,11 @@ export default function ClutchParkingLab() {
             <li><strong>Endereza y entra:</strong> pon el volante recto y baja hasta que tu espejo pase el parachoques trasero del auto de adelante.</li>
             <li><strong>Contragiro total:</strong> gira todo hacia la calle para meter la trompa (recuerda que el eje trasero es el pivote, por eso de reversa entras con un solo movimiento).</li>
           </ol>
+          {onOpenParkingSim && (
+            <button type="button" className="parking-launch-cta" onClick={onOpenParkingSim}>
+              <ParkingCircle size={15} /> Abrir Juego de Estacionamiento y Curvas (Mazda 3 · Móvil y PC) →
+            </button>
+          )}
         </div>
       </div>
     </div>

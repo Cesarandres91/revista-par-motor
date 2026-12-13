@@ -11,6 +11,7 @@ import SymptomDiagnosticHub from './components/SymptomDiagnosticHub';
 import GarageEvolution from './components/GarageEvolution';
 import CollectionRoadmap from './components/CollectionRoadmap';
 import ImageLightbox from './components/ImageLightbox';
+import ParkingCornerGameModal from './components/ParkingCornerGameModal';
 import { ENGINE_PARTS } from './data/volvoEngineBay';
 
 const STORAGE_KEY = 'par_motor_progress_v2';
@@ -35,6 +36,12 @@ export default function App() {
   const [theme, setTheme] = useState('light');
   const [atlasModalPartId, setAtlasModalPartId] = useState(null);
   const [lightboxItem, setLightboxItem] = useState(null);
+  const [activeSimTab, setActiveSimTab] = useState('parking-sim');
+  const [gameModal, setGameModal] = useState({ open: false, mode: 'parking' });
+
+  const openGameModal = (mode = 'parking') => {
+    setGameModal({ open: true, mode });
+  };
 
   const initial = loadProgress();
   const [exploredEngine, setExploredEngine] = useState(() => initial?.engine || new Set([ENGINE_PARTS[0].id]));
@@ -80,9 +87,9 @@ export default function App() {
     });
   };
 
-  // Global magazine progress across Nivel 0 (4) + Vano Motor (15) + Chasis (15) + Misiones (6) = 40 items
+  // Global magazine progress across Nivel 0 (4) + Vano Motor (15) + Chasis (15) + Misiones (7) = 41 items
   const progressDone = exploredEngine.size + exploredChassis.size + zeroChecks.size + completedMissions.size;
-  const progressTotal = 40;
+  const progressTotal = 41;
 
   return (
     <div className="magazine-shell">
@@ -91,6 +98,7 @@ export default function App() {
         onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
         progressDone={progressDone}
         progressTotal={progressTotal}
+        onOpenGame={openGameModal}
       />
 
       <main>
@@ -107,25 +115,37 @@ export default function App() {
           onOpenAtlasPart={(id) => setAtlasModalPartId(id)}
           onExploreChassis={addToSet(setExploredChassis)}
           onOpenLightbox={setLightboxItem}
+          onOpenParkingSim={() => openGameModal('parking')}
         />
         <PartsEncyclopedia
           activeModalPartId={atlasModalPartId}
           onOpenPart={(id) => setAtlasModalPartId(id)}
           onCloseModal={() => setAtlasModalPartId(null)}
           onOpenLightbox={setLightboxItem}
-          isLightboxOpen={Boolean(lightboxItem)}
+          isLightboxOpen={Boolean(lightboxItem) || gameModal.open}
         />
-        <SimulatorsLab onMissionComplete={addToSet(setCompletedMissions)} />
+        <SimulatorsLab
+          activeTab={activeSimTab}
+          onChangeTab={setActiveSimTab}
+          onMissionComplete={addToSet(setCompletedMissions)}
+          onOpenGame={openGameModal}
+        />
         <SymptomDiagnosticHub />
         <GarageEvolution onOpenLightbox={setLightboxItem} />
         <CollectionRoadmap />
       </main>
 
       <ImageLightbox item={lightboxItem} onClose={() => setLightboxItem(null)} />
+      <ParkingCornerGameModal
+        isOpen={gameModal.open}
+        initialMode={gameModal.mode}
+        onClose={() => setGameModal((g) => ({ ...g, open: false }))}
+        onMissionComplete={addToSet(setCompletedMissions)}
+      />
 
       <footer className="mag-footer">
         <span>PAR MOTOR · EDICIÓN Nº 01 · GARAJE ESCUELA: VOLVO 245 ↔ MAZDA 3 (2026) → ROBÓTICA</span>
-        <span>36 FICHAS TÉCNICAS Y REALES · 5 SIMULADORES FÍSICOS · GUÍA ANTI-ESTAFAS DE TALLER</span>
+        <span>36 FICHAS TÉCNICAS Y REALES · 6 SIMULADORES FÍSICOS · GUÍA ANTI-ESTAFAS DE TALLER</span>
       </footer>
     </div>
   );
