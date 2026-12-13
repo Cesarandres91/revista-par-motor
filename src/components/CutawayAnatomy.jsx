@@ -1,9 +1,11 @@
-import React from 'react';
-import { BookOpen } from 'lucide-react';
+import React, { useState } from 'react';
+import { BookOpen, Camera, Eye, ZoomIn } from 'lucide-react';
 import { CUTAWAY_CALLOUTS } from '../data/volvoEngineBay';
 import CutawayRedblockSVG from './illustrations/CutawayRedblockSVG';
 
-export default function CutawayAnatomy() {
+export default function CutawayAnatomy({ onOpenLightbox }) {
+  const [plateView, setPlateView] = useState('svg'); // 'svg' | 'museum'
+
   return (
     <section id="corte-interno" className="mag-section">
       <div className="folio-bar">
@@ -24,10 +26,68 @@ export default function CutawayAnatomy() {
 
       <div className="cutaway-grid">
         <figure className="archival-plate" style={{ margin: 0 }}>
-          <CutawayRedblockSVG />
+          <div className="visual-mode-tabs" style={{ borderBottom: '1px solid var(--rule)' }}>
+            <button
+              type="button"
+              className={`visual-tab-btn ${plateView === 'svg' ? 'active' : ''}`}
+              onClick={() => setPlateView('svg')}
+            >
+              <Eye size={13} /> Esquema exacto (0°–180°–180°–0°)
+            </button>
+            <button
+              type="button"
+              className={`visual-tab-btn ${plateView === 'museum' ? 'active' : ''}`}
+              onClick={() => setPlateView('museum')}
+            >
+              <Camera size={13} /> Corte real Volvo B21 + M46 (Museo)
+            </button>
+          </div>
+          {plateView === 'svg' ? (
+            <CutawayRedblockSVG />
+          ) : (
+            <div className="cutaway-real-wrap">
+              <img
+                src="/media/volvo-b21-m46-cutaway.jpg"
+                alt="Corte real de museo de motor Volvo B21 Redblock acoplado a caja manual M46 con overdrive"
+                className="zoomable-img"
+                onClick={() =>
+                  onOpenLightbox?.({
+                    src: '/media/volvo-b21-m46-cutaway.jpg',
+                    alt: 'Corte real Volvo B21 Redblock + M46 Overdrive',
+                    title: 'Volvo B21 Redblock + Caja M46 (Corte de Museo)',
+                    kicker: 'Fotografía real · Wikimedia Commons (CC BY-SA 3.0)',
+                    caption:
+                      'Bloque real de hierro fundido pintado rojo, culata SOHC de aluminio seccionada, correa dentada frontal, filtro de aceite blanco, alternador y caja manual M46 con overdrive trasero.',
+                  })
+                }
+              />
+              {onOpenLightbox && (
+                <button
+                  type="button"
+                  className="photo-zoom-trigger"
+                  onClick={() =>
+                    onOpenLightbox({
+                      src: '/media/volvo-b21-m46-cutaway.jpg',
+                      alt: 'Corte real Volvo B21 Redblock + M46 Overdrive',
+                      title: 'Volvo B21 Redblock + Caja M46 (Corte de Museo)',
+                      kicker: 'Fotografía real · Wikimedia Commons (CC BY-SA 3.0)',
+                      caption:
+                        'Bloque real de hierro fundido pintado rojo, culata SOHC de aluminio seccionada, correa dentada frontal, filtro de aceite blanco, alternador y caja manual M46 con overdrive trasero.',
+                    })
+                  }
+                >
+                  <ZoomIn size={14} /> 2× Lupa
+                </button>
+              )}
+            </div>
+          )}
           <figcaption className="archival-plate-footer">
-            <span>ESQUEMA TÉCNICO ANATÓMICO · 4 CILINDROS EN LÍNEA SOHC (VOLVO B21A REDBLOCK)</span>
-            <span>0°–180°–180°–0° · ORDEN 1–3–4–2</span>
+            <span>
+              {plateView === 'svg'
+                ? 'ESQUEMA TÉCNICO ANATÓMICO · 4 CILINDROS EN LÍNEA SOHC (VOLVO B21A REDBLOCK)'
+                : 'FOTOGRAFÍA REAL DE CORTE DE MUSEO · VOLVO B21 REDBLOCK + CAJA M46 OVERDRIVE'}
+            </span>
+            <span>{plateView === 'svg' ? '0°–180°–180°–0° · ORDEN 1–3–4–2' : 'WIKIMEDIA COMMONS · CC BY-SA 3.0'}</span>
           </figcaption>
         </figure>
 

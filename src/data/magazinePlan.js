@@ -57,28 +57,24 @@ export const DRIVING_GALLERY_PREVIEWS = [
     id: 'motor-4t',
     title: 'Ciclo Otto de 4 tiempos',
     tag: 'Base universal de combustión',
-    gif: '/media/mazda-motor-4t.gif',
     note: 'El mismo latido de 4 fases que une al Volvo 245 de 1978 con el Mazda 3 Skyactiv-G de 2026.',
   },
   {
     id: 'curva',
     title: 'Trazada, freno en recta y ápice',
     tag: 'Física de curvas y Touge',
-    gif: '/media/mazda-curva.gif',
     note: 'Frenar en recta para cargar el eje delantero, atacar el vértice y abrir salida progresiva.',
   },
   {
     id: 'suspension',
     title: 'Rigidez de suspensión y balanceo',
     tag: 'Transferencia lateral de pesos',
-    gif: '/media/mazda-suspension.gif',
     note: 'Cómo varía la inclinación de carrocería y el apoyo del neumático exterior según la firmeza del conjunto.',
   },
   {
     id: 'paralelo',
     title: 'Geometría de estacionamiento paralelo',
     tag: 'Eje pivote y conducción diaria',
-    gif: '/media/mazda-paralelo.gif',
     note: 'Por qué el eje trasero actúa como pivote al entrar de reversa en un espacio ajustado.',
   },
 ];

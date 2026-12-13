@@ -1,8 +1,9 @@
 import React from 'react';
-import { Compass, Film } from 'lucide-react';
+import { Compass, Film, ZoomIn } from 'lucide-react';
 import { DRIVING_GALLERY_PREVIEWS, GARAGE_COMPARISON } from '../data/magazinePlan';
+import DrivingPlatesSVG from './illustrations/DrivingPlatesSVG';
 
-export default function GarageEvolution() {
+export default function GarageEvolution({ onOpenLightbox }) {
   return (
     <section id="evolucion" className="mag-section">
       <div className="folio-bar">
@@ -22,10 +23,39 @@ export default function GarageEvolution() {
       </div>
 
       <figure className="evo-hero-plate" style={{ margin: '0 0 24px' }}>
-        <img
-          src="/illustrations/bridge-classic-to-robot.jpg"
-          alt="Evolución técnica ilustrada desde un motor mecánico a carburador de los años 70 hasta un motor moderno con ECU y un robot autónomo con LiDAR"
-        />
+        <div className="evo-hero-img-wrap">
+          <img
+            src="/illustrations/bridge-classic-to-robot.jpg"
+            alt="Evolución técnica ilustrada desde un motor mecánico a carburador de los años 70 hasta un motor moderno con ECU y un robot autónomo con LiDAR"
+            className="zoomable-img"
+            onClick={() =>
+              onOpenLightbox?.({
+                src: '/illustrations/bridge-classic-to-robot.jpg',
+                alt: 'Evolución técnica: Clásico → Moderno → Robótica',
+                title: 'Tres eras, una misma ingeniería',
+                kicker: 'Lámina editorial · PAR MOTOR',
+                caption: 'Del motor analógico con carburador al DOHC gestionado por ECU y la robótica móvil autónoma.',
+              })
+            }
+          />
+          {onOpenLightbox && (
+            <button
+              type="button"
+              className="photo-zoom-trigger"
+              onClick={() =>
+                onOpenLightbox({
+                  src: '/illustrations/bridge-classic-to-robot.jpg',
+                  alt: 'Evolución técnica: Clásico → Moderno → Robótica',
+                  title: 'Tres eras, una misma ingeniería',
+                  kicker: 'Lámina editorial · PAR MOTOR',
+                  caption: 'Del motor analógico con carburador al DOHC gestionado por ECU y la robótica móvil autónoma.',
+                })
+              }
+            >
+              <ZoomIn size={14} /> Ampliar lámina
+            </button>
+          )}
+        </div>
         <div className="evo-era-labels">
           <div className="evo-era-col">
             <small>Era I · Mecánica Pura</small>
@@ -103,7 +133,7 @@ export default function GarageEvolution() {
           {DRIVING_GALLERY_PREVIEWS.map((item) => (
             <article key={item.id} className="archive-card">
               <div className="archive-gif-wrap">
-                <img src={item.gif} alt={item.title} loading="lazy" />
+                <DrivingPlatesSVG kind={item.id} />
               </div>
               <div className="archive-card-body">
                 <small>{item.tag}</small>

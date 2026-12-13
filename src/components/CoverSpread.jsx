@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { ArrowDownRight, Cpu, ShieldCheck, Stethoscope, Wrench } from 'lucide-react';
+import { ArrowDownRight, Cpu, ShieldCheck, Stethoscope, Wrench, ZoomIn } from 'lucide-react';
 import { COVER_PHOTOS } from '../data/magazinePlan';
 
-export default function CoverSpread() {
+export default function CoverSpread({ onOpenLightbox }) {
   const [activePhoto, setActivePhoto] = useState(COVER_PHOTOS[0]);
 
   return (
@@ -31,6 +31,24 @@ export default function CoverSpread() {
         <div className="cover-photo-stage">
           <div className="cover-photo-wrap">
             <img src={activePhoto.src} alt={activePhoto.caption} />
+            {onOpenLightbox && (
+              <button
+                type="button"
+                className="photo-zoom-trigger"
+                aria-label={`Ampliar fotografía: ${activePhoto.label}`}
+                onClick={() =>
+                  onOpenLightbox({
+                    src: activePhoto.src,
+                    alt: activePhoto.caption,
+                    title: `Volvo 245 · ${activePhoto.label}`,
+                    kicker: 'Fotografía propia · Garaje Escuela',
+                    caption: activePhoto.caption,
+                  })
+                }
+              >
+                <ZoomIn size={14} /> Ampliar
+              </button>
+            )}
             <div className="cover-photo-overlay">
               <span className="cover-kicker-pill">Garaje Escuela · El Ladrillo Sueco RWD</span>
               <h2 className="cover-headline">Bajo el capó al desnudo</h2>

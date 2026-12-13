@@ -37,6 +37,7 @@ export const PARTS_ATLAS = [
     badge: 'Órgano vital',
     mediaType: 'real-photo',
     photo: '/parts/piston-biela.jpg',
+    studioMat: true,
     credit: 'Wikimedia Commons · Piston & Connecting Rod',
     lookFor:
       'El pistón es un vaso cilíndrico de aluminio con 3 ranuras para anillos metálicos; debajo cuelga la biela forjada con ojal inferior que abraza al cigüeñal.',
@@ -56,7 +57,7 @@ export const PARTS_ATLAS = [
     badge: 'Eje principal',
     mediaType: 'real-photo',
     photo: '/parts/ciguenal.jpg',
-    credit: 'Wikimedia Commons · Steel Crankshaft',
+    credit: 'Wikimedia Commons · VW-Audi Inline-4 Forged Crankshaft (CC BY-SA 4.0)',
     lookFor:
       'Eje pesado de acero forjado lleno de muñones desplazados y contrapesos semicirculares, como los pedales de una bicicleta multiplicados por cuatro.',
     howItWorks:
@@ -75,7 +76,7 @@ export const PARTS_ATLAS = [
     badge: 'Sincronización',
     mediaType: 'real-photo',
     photo: '/parts/arbol-levas.jpg',
-    credit: 'Wikimedia Commons · Camshaft',
+    credit: 'Wikimedia Commons · DOHC Camshaft & Valve Train Cutaway (CC BY-SA 3.0)',
     lookFor:
       'Barra metálica con lóbulos ovalados (levas) sobresaliendo en distintos ángulos que empujan válvulas con forma de hongo.',
     howItWorks:
@@ -94,6 +95,7 @@ export const PARTS_ATLAS = [
     badge: 'Mantenimiento crítico',
     mediaType: 'real-photo',
     photo: '/parts/correa-distribucion.jpg',
+    objectPosition: '50% 22%',
     credit: 'Wikimedia Commons · Timing Belt',
     lookFor:
       'Banda negra de caucho reforzado con dientes cuadrados en su cara interna para jamás patinar sobre los piñones.',
@@ -128,15 +130,15 @@ export const PARTS_ATLAS = [
   {
     id: 'carburador',
     fig: 'FIG. 07',
-    name: 'Carburador (Venturi fijo vs. Stromberg)',
-    englishName: 'Classic Carburetor (Holley 2280 shown)',
+    name: 'Carburador (Depresión constante / Stromberg)',
+    englishName: 'Constant-Depression Carburetor (SU / Stromberg)',
     category: 'alimentacion',
     badge: 'Mecánica pura',
     mediaType: 'real-photo',
     photo: '/parts/carburador.jpg',
-    credit: 'Wikimedia Commons · Holley 2280 (Venturi fijo; contraste con Zenith-Stromberg)',
+    credit: 'Wikimedia Commons · SU Constant-Depression Carburetors (Public Domain)',
     lookFor:
-      'Cuerpo de aluminio con gargantas de aire, mariposa giratoria y cuba inferior. Aclaración técnica: esta foto muestra un Holley 2280 americano de 2 gargantas y venturi fijo; el Volvo 245 usa un Zenith-Stromberg 175 CD-2 de depresión constante con cúpula de aluminio y diafragma.',
+      'Cuerpo de aluminio con cúpula de depresión constante, pistón amortiguado y mariposa giratoria. La foto muestra carburadores clásicos SU de depresión constante —arquitectura hermana del Zenith-Stromberg 175 CD-2 con cúpula de aluminio y diafragma que equipa el Volvo 245.',
     howItWorks:
       'Usa el vacío de los pistones para succionar y atomizar gasolina en relación ~14,7 : 1 en masa (~10.000 : 1 en volumen) sin sensores ni ECU (lazo abierto puro).',
     connectsTo: ['filtro-aire', 'bomba-filtro-combustible', 'piston-biela'],
@@ -172,7 +174,7 @@ export const PARTS_ATLAS = [
     badge: 'Consumo frecuente',
     mediaType: 'real-photo',
     photo: '/parts/filtro-aire.jpg',
-    credit: 'Wikimedia Commons · Pleated Air Filter',
+    credit: 'Wikimedia Commons · Clean Pleated Paper Air Filter (CC BY 3.0)',
     lookFor:
       'Panel rectangular o anillo de papel fibroso plegado en acordeón rodeado por un sello elástico de goma.',
     howItWorks:
@@ -208,9 +210,11 @@ export const PARTS_ATLAS = [
     englishName: 'Exhaust, Catalytic Converter & O₂ Sensor',
     category: 'alimentacion',
     badge: 'Pilar clave · Control',
-    mediaType: 'technical-svg',
+    mediaType: 'real-photo',
+    photo: '/parts/catalizador-o2.jpg',
+    secondaryPhoto: '/parts/sonda-lambda.jpg',
     svgKind: 'exhaust-o2',
-    credit: 'Esquema técnico anatómico · PAR MOTOR',
+    credit: 'Wikimedia Commons · Cutaway Catalytic Converter Honeycomb (CC BY-SA 3.0)',
     lookFor:
       'Múltiple de fundición/acero en el lado derecho del Redblock, seguido por un sensor roscado con cables (Sonda O₂), un tambor cerámico (catalizador) y el silenciador trasero.',
     howItWorks:
@@ -227,9 +231,10 @@ export const PARTS_ATLAS = [
     englishName: 'Fuel Pump (Mechanical / In-Tank / GDI) & Filter',
     category: 'alimentacion',
     badge: 'Pilar clave · Alimentación',
-    mediaType: 'technical-svg',
+    mediaType: 'real-photo',
+    photo: '/parts/filtro-combustible.jpg',
     svgKind: 'fuel-circuit',
-    credit: 'Esquema técnico anatómico · PAR MOTOR',
+    credit: 'Wikimedia Commons · Engine Bay Fuel Filter (CC BY 3.0)',
     lookFor:
       'En clásicos: bomba mecánica atornillada al costado del bloque + filtro transparente/metálico en línea. En autos modernos: bomba eléctrica sumergida dentro del tanque + bomba de alta presión GDI en la culata.',
     howItWorks:
@@ -250,7 +255,7 @@ export const PARTS_ATLAS = [
     badge: 'Gestión térmica',
     mediaType: 'real-photo',
     photo: '/parts/radiador.jpg',
-    credit: 'Wikimedia Commons · Automobile Radiator',
+    credit: 'Wikimedia Commons · Sealed Crossflow Engine Radiator (CC BY-SA 3.0)',
     lookFor:
       'Gran panel rectangular detrás de la parrilla lleno de tubos delgados y aletas metálicas en zigzag.',
     howItWorks:
@@ -269,7 +274,7 @@ export const PARTS_ATLAS = [
     badge: 'Pieza pequeña clave',
     mediaType: 'real-photo',
     photo: '/parts/termostato.jpg',
-    credit: 'Wikimedia Commons · Automotive Wax Thermostat',
+    credit: 'Wikimedia Commons · 88 °C Brass Wax Automotive Thermostat (CC BY-SA 3.0)',
     lookFor:
       'Pieza compacta de latón/acero del tamaño de una nuez con resorte y cápsula central de cera calibrada.',
     howItWorks:
@@ -282,13 +287,13 @@ export const PARTS_ATLAS = [
   {
     id: 'bomba-agua',
     fig: 'FIG. 15',
-    name: 'Bomba de agua (impulsor)',
-    englishName: 'Coolant Water Pump Impeller',
+    name: 'Bomba de agua automotriz',
+    englishName: 'Automotive Coolant Water Pump',
     category: 'electrico-termico',
     badge: 'Circulación',
     mediaType: 'real-photo',
     photo: '/parts/bomba-agua.jpg',
-    credit: 'Wikimedia Commons · Water Pump Impeller',
+    credit: 'Wikimedia Commons · Cast-Aluminum Car Water Pump (CC BY-SA 3.0)',
     lookFor:
       'Rueda con aspas (impulsor centrífugo) alojada dentro de una carcasa de aluminio atornillada al frente del bloque con polea exterior.',
     howItWorks:
@@ -345,7 +350,7 @@ export const PARTS_ATLAS = [
     badge: 'Alto voltaje',
     mediaType: 'real-photo',
     photo: '/parts/bobina-distribuidor.jpg',
-    credit: 'Wikimedia Commons · Ignition Distributor',
+    credit: 'Wikimedia Commons · 4-Cylinder Ignition Distributor with Vacuum Advance (CC BY-SA 3.0)',
     lookFor:
       'Tapa con 5 torres (1 entrada central desde la bobina + 4 salidas a bujías), rotor giratorio arriba y platinos + condensador (o captor electrónico) abajo.',
     howItWorks:
@@ -362,9 +367,10 @@ export const PARTS_ATLAS = [
     englishName: 'Oil Sump, Dipstick & PCV Flame Trap',
     category: 'electrico-termico',
     badge: 'Pilar clave · Salud motor',
-    mediaType: 'technical-svg',
+    mediaType: 'real-photo',
+    photo: '/parts/varilla-aceite.jpg',
     svgKind: 'pcv-oil',
-    credit: 'Esquema técnico anatómico · PAR MOTOR',
+    credit: 'Wikimedia Commons · Engine Oil Dipstick Inspection (CC BY-SA 3.0)',
     lookFor:
       'Anilla amarilla/metálica de la varilla en el costado del motor + manguera de ventilación del cárter (trampa de llama PCV en Volvo Redblock).',
     howItWorks:
@@ -381,9 +387,10 @@ export const PARTS_ATLAS = [
     englishName: 'Fuses, Relays & Chassis Ground',
     category: 'electrico-termico',
     badge: 'Pilar clave · 12 V',
-    mediaType: 'technical-svg',
+    mediaType: 'real-photo',
+    photo: '/parts/caja-fusibles.jpg',
     svgKind: 'relays-ground',
-    credit: 'Esquema técnico anatómico · PAR MOTOR',
+    credit: 'Wikimedia Commons · Automotive Fuse & Relay Box (CC BY-SA 4.0)',
     lookFor:
       'Caja plástica negra con fichas de colores numeradas por amperaje (10 A, 15 A, 30 A) y cubos negros/grises enchufables (relés).',
     howItWorks:
@@ -404,6 +411,7 @@ export const PARTS_ATLAS = [
     badge: 'Puente motor-caja',
     mediaType: 'real-photo',
     photo: '/parts/volante-inercia.jpg',
+    studioMat: true,
     credit: 'Wikimedia Commons · Cutaway Flywheel & Clutch',
     lookFor:
       'Disco pesado de acero con corona dentada en el perímetro exterior y cara frontal pulida donde apoya el embrague (en el corte se aprecia una versión bimasa moderna).',
@@ -423,7 +431,7 @@ export const PARTS_ATLAS = [
     badge: 'Elemento de desgaste',
     mediaType: 'real-photo',
     photo: '/parts/embrague.jpg',
-    credit: 'Wikimedia Commons · Clutch Friction Disc',
+    credit: 'Wikimedia Commons · Cutaway Flywheel, Clutch Disc & Pressure Plate (CC BY-SA 3.0)',
     lookFor:
       'Disco circular recubierto de material de fricción gris con resortes amortiguadores en el centro y agujero estriado.',
     howItWorks:
@@ -459,9 +467,10 @@ export const PARTS_ATLAS = [
     englishName: 'Torque Converter, Dual-Clutch & CVT',
     category: 'transmision',
     badge: 'Pilar clave · Cajas',
-    mediaType: 'technical-svg',
+    mediaType: 'real-photo',
+    photo: '/parts/transmision-automatica.jpg',
     svgKind: 'auto-trans',
-    credit: 'Esquema técnico anatómico · PAR MOTOR',
+    credit: 'Wikimedia Commons · Hydraulic Torque Converter Cutaway, Porsche Museum (CC BY-SA 3.0)',
     lookFor:
       'En lugar de embrague seco, una AT tradicional lleva un convertidor de par con forma de dona metálica llena de fluido hidráulico ATF.',
     howItWorks:
@@ -499,7 +508,7 @@ export const PARTS_ATLAS = [
     badge: 'Magia en curvas',
     mediaType: 'real-photo',
     photo: '/parts/diferencial.jpg',
-    credit: 'Wikimedia Commons · ZF Cutaway Differential',
+    credit: 'Wikimedia Commons · Automotive Differential Cutaway, Porsche Cayenne (CC BY-SA 3.0)',
     lookFor:
       'Gran corona cónica con jaula central que aloja cuatro engranajes satélites/planetarios enfrentados entre sí.',
     howItWorks:
@@ -539,7 +548,7 @@ export const PARTS_ATLAS = [
     badge: 'Cómo giran las ruedas',
     mediaType: 'real-photo',
     photo: '/parts/cremallera-direccion.jpg',
-    credit: 'Wikimedia Commons · Rack & Pinion Steering',
+    credit: 'Wikimedia Commons · Front Rack & Pinion Steering Assembly (CC BY-SA 2.0)',
     lookFor:
       'Barra horizontal metálica con dientes tallados envuelta en dos fuelles de goma y atacada desde arriba por el piñón de la columna.',
     howItWorks:
@@ -577,7 +586,7 @@ export const PARTS_ATLAS = [
     badge: 'Estabilidad y confort',
     mediaType: 'real-photo',
     photo: '/parts/amortiguador-espiral.jpg',
-    credit: 'Wikimedia Commons · MacPherson Coilover Struts',
+    credit: 'Wikimedia Commons · Complete MacPherson Strut Assembly (Public Domain)',
     lookFor:
       'Resorte helicoidal grueso rodeando un cilindro hidráulico telescópico con base inferior para la mangueta.',
     howItWorks:
@@ -615,7 +624,7 @@ export const PARTS_ATLAS = [
     badge: 'Seguridad activa',
     mediaType: 'real-photo',
     photo: '/parts/disco-freno.jpg',
-    credit: 'Wikimedia Commons · Ventilated Brake Disc',
+    credit: 'Wikimedia Commons · Ventilated Brake Disc & Caliper (CC BY-SA 3.0)',
     lookFor:
       'Disco grueso de hierro fundido pulido con canales radiales de aire en el canto y orificios centrales para los pernos.',
     howItWorks:
@@ -634,7 +643,7 @@ export const PARTS_ATLAS = [
     badge: 'Elemento de desgaste',
     mediaType: 'real-photo',
     photo: '/parts/caliper-pastillas.jpg',
-    credit: 'Wikimedia Commons · Disc Brake Pads',
+    credit: 'Wikimedia Commons · Floating Brake Caliper & Pad Installed on Rotor (CC BY-SA 4.0)',
     lookFor:
       'Bloques de material abrasivo pegados a una placa metálica alojados dentro de la mordaza hidráulica que abraza el disco.',
     howItWorks:
@@ -653,7 +662,7 @@ export const PARTS_ATLAS = [
     badge: 'Giro sin fricción',
     mediaType: 'real-photo',
     photo: '/parts/rodamiento-maza.jpg',
-    credit: 'Wikimedia Commons · Wheel Hub Bearing Assembly',
+    credit: 'Wikimedia Commons · Sealed 5-Bolt Wheel Hub Bearing Assembly (CC BY 3.0)',
     lookFor:
       'Bloque circular de acero con los 5 pernos donde se monta la llanta y un anillo interno sellado de rodillos o bolillas ultra pulidas.',
     howItWorks:

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertCircle, Car, ParkingCircle } from 'lucide-react';
+import DrivingPlatesSVG from './illustrations/DrivingPlatesSVG';
 
 export default function ClutchParkingLab() {
   const [pedal, setPedal] = useState(55); // 100% = pressed to floor (disengaged), 0% = released (engaged)
@@ -132,11 +133,7 @@ export default function ClutchParkingLab() {
             </span>
           </div>
           <div className="parking-gif-box">
-            <img
-              src="/media/mazda-paralelo.gif"
-              alt="Animación vista desde arriba de estacionamiento en paralelo en 4 pasos"
-              loading="lazy"
-            />
+            <DrivingPlatesSVG kind="paralelo" />
           </div>
           <ol className="parking-steps">
             <li><strong>Alineación inicial:</strong> ponte paralelo al auto de adelante a unos 50 cm, con ambos espejos o ejes traseros parejos.</li>

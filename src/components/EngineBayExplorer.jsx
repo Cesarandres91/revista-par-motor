@@ -15,6 +15,7 @@ import {
   Search,
   ShieldCheck,
   Wrench,
+  ZoomIn,
 } from 'lucide-react';
 import { CONNECTION_CIRCUITS, ENGINE_PARTS, SYSTEM_LAYERS } from '../data/volvoEngineBay';
 import { MAZDA_MODERN_NODES } from '../data/mazdaModernBay';
@@ -22,6 +23,7 @@ import { PARTS_ATLAS } from '../data/partsAtlas';
 import CutawayRedblockSVG from './illustrations/CutawayRedblockSVG';
 import CoolingCircuitSVG from './illustrations/CoolingCircuitSVG';
 import IgnitionSystemSVG from './illustrations/IgnitionSystemSVG';
+import BrakesMacPhersonSVG from './illustrations/BrakesMacPhersonSVG';
 import MazdaModernBaySVG from './illustrations/MazdaModernBaySVG';
 import { TechnicalMiniSVG } from './illustrations/TechnicalMiniSVGs';
 import GlossaryTerm from './GlossaryTerm';
@@ -30,20 +32,37 @@ import TorqueFluidsLab from './TorqueFluidsLab';
 const SYSTEM_COLOR = Object.fromEntries(SYSTEM_LAYERS.map((s) => [s.id, s.color]));
 const ATLAS_NAME = Object.fromEntries(PARTS_ATLAS.map((p) => [p.id, p.name]));
 
-function renderTechnicalPlate(part) {
+function renderTechnicalPlate(part, onOpenLightbox) {
   if (part.svgType === 'cutaway-redblock') return <CutawayRedblockSVG />;
   if (part.svgType === 'cooling-circuit') return <CoolingCircuitSVG />;
   if (part.svgType === 'ignition-system') return <IgnitionSystemSVG />;
+  if (part.svgType === 'brakes-macpherson') return <BrakesMacPhersonSVG />;
   if (part.svgType === 'washer-pump') return <TechnicalMiniSVG kind="washer-pump" />;
   if (part.svgType === 'pcv-oil') return <TechnicalMiniSVG kind="pcv-oil" />;
   if (part.illustration) {
-    return <img src={part.illustration} alt={`Lámina técnica de ${part.name}`} className="plate-art" />;
+    return (
+      <img
+        src={part.illustration}
+        alt={`Lámina técnica de ${part.name}`}
+        className="plate-art zoomable-img"
+        onClick={() =>
+          onOpenLightbox?.({
+            src: part.illustration,
+            alt: part.name,
+            title: `#${part.number} · ${part.name}`,
+            kicker: 'Lámina técnica · PAR MOTOR',
+            caption: part.illustrationCaption,
+          })
+        }
+      />
+    );
   }
   return <CutawayRedblockSVG />;
 }
 
-export default function EngineBayExplorer({ exploredIds, onExplorePart, onOpenAtlasPart }) {
+export default function EngineBayExplorer({ exploredIds, onExplorePart, onOpenAtlasPart, onOpenLightbox }) {
   const [bayMode, setBayMode] = useState('volvo'); // 'volvo' | 'mazda'
+  const [mazdaView, setMazdaView] = useState('photo'); // 'photo' | 'svg'
   const [selectedId, setSelectedId] = useState(ENGINE_PARTS[0].id);
   const [selectedMazdaId, setSelectedMazdaId] = useState(MAZDA_MODERN_NODES[0].id);
   const [activeLayer, setActiveLayer] = useState('all');
@@ -83,9 +102,19 @@ export default function EngineBayExplorer({ exploredIds, onExplorePart, onOpenAt
     });
   }, [selectedPart.id, xrayMode, activeLayer]);
 
+  // Exact clamped pan-zoom centering (x%, y%) inside 4:3 frame with reticle locked on target
+  const zoomScale = 2.15;
+  const rawTx = 50 - zoomScale * selectedPart.x;
+  const rawTy = 50 - zoomScale * selectedPart.y;
+  const clampedTx = Math.max(100 - 100 * zoomScale, Math.min(0, rawTx));
+  const clampedTy = Math.max(100 - 100 * zoomScale, Math.min(0, rawTy));
   const cropStyle = {
-    transformOrigin: `${selectedPart.x}% ${selectedPart.y}%`,
-    transform: 'scale(2.15)',
+    transformOrigin: '0% 0%',
+    transform: `translate(${clampedTx}%, ${clampedTy}%) scale(${zoomScale})`,
+  };
+  const reticleStyle = {
+    left: `${clampedTx + zoomScale * selectedPart.x}%`,
+    top: `${clampedTy + zoomScale * selectedPart.y}%`,
   };
 
   const mediaBadgeLabel =
@@ -113,12 +142,12 @@ export default function EngineBayExplorer({ exploredIds, onExplorePart, onOpenAt
 
       {/* VEHICLE SWITCHER: VOLVO 245 <-> MAZDA 3 MODERN BAY */}
       <div className="bay-switch-banner">
-        <div className="segmented-bar" style={{ maxWidth: 560 }}>
+        <div className="segmented-bar" style={{ maxWidth: 740 }}>
           <button type="button" className={`seg-btn ${bayMode === 'volvo' ? 'active' : ''}`} onClick={() => setBayMode('volvo')}>
             1. Volvo 245 Clásico (15 pines · Foto real)
           </button>
           <button type="button" className={`seg-btn ${bayMode === 'mazda' ? 'active' : ''}`} onClick={() => setBayMode('mazda')}>
-            2. Mazda 3 Core 2.0 2026 (10 pines · Capó moderno)
+            2. Mazda 3 Core 2.0 2026 (10 pines · Foto real)
           </button>
         </div>
         <span className="orientation-note">
@@ -162,6 +191,24 @@ export default function EngineBayExplorer({ exploredIds, onExplorePart, onOpenAt
                   alt="Vano motor real de Volvo 245 con 15 componentes mecánicos interactivos"
                   className="engine-stage-img"
                 />
+                {onOpenLightbox && (
+                  <button
+                    type="button"
+                    className="photo-zoom-trigger"
+                    onClick={() =>
+                      onOpenLightbox({
+                        src: '/media/volvo-motor.jpg',
+                        alt: 'Vano motor real de Volvo 245 (Redblock B21)',
+                        title: 'Volvo 245 · Vano Motor Redblock (Foto propia)',
+                        kicker: 'Fotografía real · Garaje Escuela PAR MOTOR',
+                        caption:
+                          'Disposición longitudinal RWD al desnudo: bloque Redblock inclinado, carburador Zenith-Stromberg con caja de filtro desmontada, distribuidor, servofreno y vaso de expansión.',
+                      })
+                    }
+                  >
+                    <ZoomIn size={13} /> Ampliar
+                  </button>
+                )}
 
                 <svg className="connections-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                   {visibleCircuits.map((link) => {
@@ -209,7 +256,7 @@ export default function EngineBayExplorer({ exploredIds, onExplorePart, onOpenAt
                     >
                       {part.number}
                       {isExplored && <span className="pin-check" aria-hidden="true" />}
-                      <span className="hotspot-tooltip">
+                      <span className={`hotspot-tooltip ${part.x < 22 ? 'align-left' : part.x > 78 ? 'align-right' : ''}`}>
                         {part.number}. {part.name}
                       </span>
                     </button>
@@ -303,18 +350,67 @@ export default function EngineBayExplorer({ exploredIds, onExplorePart, onOpenAt
 
                 {visualMode === 'schematic' ? (
                   <div className="dossier-plate">
-                    {renderTechnicalPlate(selectedPart)}
+                    {renderTechnicalPlate(selectedPart, onOpenLightbox)}
                     <span className="real-photo-ribbon">ESQUEMA TÉCNICO ANATÓMICO</span>
+                    {selectedPart.illustration && onOpenLightbox && (
+                      <button
+                        type="button"
+                        className="photo-zoom-trigger"
+                        onClick={() =>
+                          onOpenLightbox({
+                            src: selectedPart.illustration,
+                            alt: selectedPart.name,
+                            title: `#${selectedPart.number} · ${selectedPart.name}`,
+                            kicker: 'Lámina técnica · PAR MOTOR',
+                            caption: selectedPart.illustrationCaption,
+                          })
+                        }
+                      >
+                        <ZoomIn size={13} /> 2×
+                      </button>
+                    )}
                   </div>
                 ) : selectedPart.mediaType === 'real-photo' ? (
-                  <div className="dossier-plate-real">
-                    <img src={selectedPart.realPhoto} alt={`Fotografía real de ${selectedPart.name}`} />
+                  <div className={`dossier-plate-real ${selectedPart.studioMat ? 'studio-mat' : ''}`}>
+                    <img
+                      src={selectedPart.realPhoto}
+                      alt={`Fotografía real de ${selectedPart.name}`}
+                      className="zoomable-img"
+                      onClick={() =>
+                        onOpenLightbox?.({
+                          src: selectedPart.realPhoto,
+                          alt: selectedPart.name,
+                          title: `#${selectedPart.number} · ${selectedPart.name}`,
+                          kicker: selectedPart.englishName,
+                          caption: selectedPart.realPhotoCaption,
+                          studioMat: selectedPart.studioMat || selectedPart.id === 'servofreno',
+                        })
+                      }
+                    />
                     <span className="real-photo-ribbon">{mediaBadgeLabel}</span>
+                    {onOpenLightbox && (
+                      <button
+                        type="button"
+                        className="photo-zoom-trigger"
+                        onClick={() =>
+                          onOpenLightbox({
+                            src: selectedPart.realPhoto,
+                            alt: selectedPart.name,
+                            title: `#${selectedPart.number} · ${selectedPart.name}`,
+                            kicker: selectedPart.englishName,
+                            caption: selectedPart.realPhotoCaption,
+                            studioMat: selectedPart.studioMat || selectedPart.id === 'servofreno',
+                          })
+                        }
+                      >
+                        <ZoomIn size={13} /> 2×
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="dossier-plate-zoom">
                     <img src="/media/volvo-motor.jpg" alt={`Detalle real de ${selectedPart.name} en Volvo 245`} style={cropStyle} />
-                    <div className="zoom-reticle" aria-hidden="true" />
+                    <div className="zoom-reticle" style={reticleStyle} aria-hidden="true" />
                     <span className="real-photo-ribbon">{mediaBadgeLabel}</span>
                   </div>
                 )}
@@ -453,11 +549,64 @@ export default function EngineBayExplorer({ exploredIds, onExplorePart, onOpenAt
         /* ==================== MAZDA 3 CORE 2.0 (2026) MODERN ENGINE BAY ==================== */
         <div className="explorer-grid">
           <div className="engine-stage-card">
+            <div className="stage-top-bar">
+              <span>
+                {mazdaView === 'photo'
+                  ? 'FOTOGRAFÍA REAL · MAZDA SKYACTIV-G 2.0 (PE-VPS · WIKIMEDIA CC BY 4.0)'
+                  : 'ESQUEMA TÉCNICO · CAPÓ MODERNO TRANSVERSAL'}
+              </span>
+              <div className="stage-top-toggle">
+                <button
+                  type="button"
+                  className={mazdaView === 'photo' ? 'active' : ''}
+                  onClick={() => setMazdaView('photo')}
+                >
+                  Foto real
+                </button>
+                <button
+                  type="button"
+                  className={mazdaView === 'svg' ? 'active' : ''}
+                  onClick={() => setMazdaView('svg')}
+                >
+                  Esquema
+                </button>
+              </div>
+            </div>
             <div className="engine-stage-wrap">
-              <MazdaModernBaySVG className="engine-stage-img" />
+              {mazdaView === 'photo' ? (
+                <>
+                  <img
+                    src="/media/mazda-motor.jpg"
+                    alt="Fotografía real cenital del vano motor Mazda 2.0 Skyactiv-G transversal con 10 componentes interactivos"
+                    className="engine-stage-img"
+                  />
+                  {onOpenLightbox && (
+                    <button
+                      type="button"
+                      className="photo-zoom-trigger"
+                      onClick={() =>
+                        onOpenLightbox({
+                          src: '/media/mazda-motor.jpg',
+                          alt: 'Vano motor real Mazda Skyactiv-G 2.0',
+                          title: 'Mazda 3 · Motor Skyactiv-G 2.0 (PE-VPS)',
+                          kicker: 'Fotografía real · Wikimedia Commons (CC BY 4.0)',
+                          caption:
+                            'Disposición transversal moderna: tapa acústica Skyactiv-G, varilla amarilla, tapa azul limpiaparabrisas, depósito refrigerante frontal, filtro + MAF, ECU, batería y caja de fusibles.',
+                        })
+                      }
+                    >
+                      <ZoomIn size={13} /> Ampliar
+                    </button>
+                  )}
+                </>
+              ) : (
+                <MazdaModernBaySVG className="engine-stage-img" />
+              )}
               {MAZDA_MODERN_NODES.map((node) => {
                 const isSelected = node.id === selectedMazda.id;
                 const pinColor = node.safeToTouch ? '#1D7A4C' : SYSTEM_COLOR[node.system] || '#D9381E';
+                const px = mazdaView === 'photo' && node.photoX != null ? node.photoX : node.x;
+                const py = mazdaView === 'photo' && node.photoY != null ? node.photoY : node.y;
                 return (
                   <button
                     key={node.id}
@@ -465,11 +614,11 @@ export default function EngineBayExplorer({ exploredIds, onExplorePart, onOpenAt
                     aria-label={`Mazda 3 Pieza ${node.number}: ${node.name}`}
                     aria-pressed={isSelected}
                     className={`hotspot-pin ${isSelected ? 'selected' : ''}`}
-                    style={{ left: `${node.x}%`, top: `${node.y}%`, backgroundColor: pinColor, color: '#FFFDF9' }}
+                    style={{ left: `${px}%`, top: `${py}%`, backgroundColor: pinColor, color: '#FFFDF9' }}
                     onClick={() => setSelectedMazdaId(node.id)}
                   >
                     {node.number}
-                    <span className="hotspot-tooltip">
+                    <span className={`hotspot-tooltip ${px < 22 ? 'align-left' : px > 78 ? 'align-right' : ''}`}>
                       {node.number}. {node.name}
                     </span>
                   </button>

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   BookOpen,
+  Camera,
   ChevronDown,
   ChevronUp,
   Eye,
@@ -10,6 +11,7 @@ import {
   Search,
   Wrench,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import { ATLAS_CATEGORIES, PARTS_ATLAS } from '../data/partsAtlas';
 import { TechnicalMiniSVG } from './illustrations/TechnicalMiniSVGs';
@@ -24,10 +26,11 @@ const FEATURED_IDS = new Set([
   'neumatico',
 ]);
 
-export default function PartsEncyclopedia({ activeModalPartId, onOpenPart, onCloseModal }) {
+export default function PartsEncyclopedia({ activeModalPartId, onOpenPart, onCloseModal, onOpenLightbox, isLightboxOpen = false }) {
   const [category, setCategory] = useState('all');
   const [query, setQuery] = useState('');
   const [showAll, setShowAll] = useState(false);
+  const [modalVisual, setModalVisual] = useState('photo'); // 'photo' | 'secondary' | 'svg'
   const modalRef = useRef(null);
 
   const partMap = useMemo(() => Object.fromEntries(PARTS_ATLAS.map((p) => [p.id, p])), []);
@@ -35,16 +38,19 @@ export default function PartsEncyclopedia({ activeModalPartId, onOpenPart, onClo
 
   useEffect(() => {
     if (modalRef.current) modalRef.current.scrollTop = 0;
-  }, [activeModalPartId]);
+    if (modalPart) {
+      setModalVisual(modalPart.mediaType === 'technical-svg' ? 'svg' : 'photo');
+    }
+  }, [activeModalPartId, modalPart]);
 
   useEffect(() => {
     if (!modalPart) return undefined;
     const onKey = (e) => {
-      if (e.key === 'Escape') onCloseModal();
+      if (e.key === 'Escape' && !isLightboxOpen) onCloseModal();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [modalPart, onCloseModal]);
+  }, [modalPart, onCloseModal, isLightboxOpen]);
 
   const filteredParts = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -82,7 +88,7 @@ export default function PartsEncyclopedia({ activeModalPartId, onOpenPart, onClo
           Todas las piezas <em>en fotos y esquemas</em>
         </h2>
         <p className="sec-deck">
-          30 fotografías reales curadas + 6 esquemas técnicos anatómicos de los sistemas críticos (escape/O₂, bomba de combustible, PCV, fusibles/relés, caja automática y alineación). Busca cualquier componente o explora las 6 piezas clave para saltar por toda la red mecánica.
+          35 fotografías reales curadas + esquemas técnicos anatómicos de los sistemas críticos (escape/O₂, bomba de combustible, PCV, fusibles/relés, caja automática y alineación). Busca cualquier componente o explora las 6 piezas clave para saltar por toda la red mecánica.
         </p>
       </div>
 
@@ -150,19 +156,26 @@ export default function PartsEncyclopedia({ activeModalPartId, onOpenPart, onClo
                       <span>{part.fig}</span>
                       <span>{isSvg ? 'ESQUEMA TÉCNICO' : 'FOTO REAL'}</span>
                     </div>
-                    <div className="atlas-photo-box">
+                    <div className={`atlas-photo-box ${part.studioMat ? 'studio-mat' : ''}`}>
                       {isSvg ? (
                         <TechnicalMiniSVG kind={part.svgKind} />
                       ) : (
-                        <img src={part.photo} alt={`Fotografía real de ${part.name}`} loading="lazy" />
+                        <img
+                          src={part.photo}
+                          alt={`Fotografía real de ${part.name}`}
+                          loading="lazy"
+                          style={part.objectPosition ? { objectPosition: part.objectPosition } : undefined}
+                        />
                       )}
-                      <span className="atlas-badge" style={{ backgroundColor: color }}>
-                        {part.badge}
-                      </span>
                     </div>
                   </div>
                   <div className="atlas-card-body">
-                    <small className="atlas-eng">{part.englishName}</small>
+                    <div className="atlas-meta-inline">
+                      <span className="atlas-inline-badge" style={{ backgroundColor: color }}>
+                        {part.badge}
+                      </span>
+                      <small className="atlas-eng">{part.englishName}</small>
+                    </div>
                     <h3>{part.name}</h3>
                     <p>{part.lookFor}</p>
                     <div className="atlas-card-footer">
@@ -220,14 +233,107 @@ export default function PartsEncyclopedia({ activeModalPartId, onOpenPart, onClo
 
             <div className="atlas-modal-grid">
               <div className="atlas-modal-photo-col">
-                <div className="atlas-modal-photo-wrap">
-                  {modalPart.mediaType === 'technical-svg' ? (
+                {(modalPart.photo && (modalPart.svgKind || modalPart.secondaryPhoto)) && (
+                  <div
+                    className={`visual-mode-tabs ${modalPart.secondaryPhoto && modalPart.svgKind ? 'visual-mode-tabs-3' : ''}`}
+                    style={{ marginBottom: 8, border: '1px solid var(--rule-strong)' }}
+                  >
+                    <button
+                      type="button"
+                      className={`visual-tab-btn ${modalVisual === 'photo' ? 'active' : ''}`}
+                      onClick={() => setModalVisual('photo')}
+                    >
+                      <Camera size={13} /> Foto real
+                    </button>
+                    {modalPart.secondaryPhoto && (
+                      <button
+                        type="button"
+                        className={`visual-tab-btn ${modalVisual === 'secondary' ? 'active' : ''}`}
+                        onClick={() => setModalVisual('secondary')}
+                      >
+                        <Camera size={13} /> Sonda O₂ Volvo
+                      </button>
+                    )}
+                    {modalPart.svgKind && (
+                      <button
+                        type="button"
+                        className={`visual-tab-btn ${modalVisual === 'svg' ? 'active' : ''}`}
+                        onClick={() => setModalVisual('svg')}
+                      >
+                        <Eye size={13} /> Esquema técnico
+                      </button>
+                    )}
+                  </div>
+                )}
+                <div className={`atlas-modal-photo-wrap ${modalVisual !== 'svg' && modalPart.studioMat ? 'studio-mat' : ''}`}>
+                  {modalVisual === 'svg' && modalPart.svgKind ? (
                     <TechnicalMiniSVG kind={modalPart.svgKind} />
+                  ) : modalVisual === 'secondary' && modalPart.secondaryPhoto ? (
+                    <img
+                      src={modalPart.secondaryPhoto}
+                      alt="Fotografía real de Sonda Lambda O₂ de Volvo 240"
+                      className="zoomable-img"
+                      onClick={() =>
+                        onOpenLightbox?.({
+                          src: modalPart.secondaryPhoto,
+                          alt: 'Sonda Lambda O₂ de Volvo 240',
+                          title: `${modalPart.fig} · Sonda Lambda O₂ (Volvo 240)`,
+                          kicker: 'Fotografía real · Atlas PAR MOTOR',
+                          credit: 'Wikimedia Commons · Volvo 240 Lambda O₂ Sensor (CC BY-SA 3.0)',
+                        })
+                      }
+                    />
                   ) : (
-                    <img src={modalPart.photo} alt={`Fotografía real detallada de ${modalPart.name}`} />
+                    <img
+                      src={modalPart.photo}
+                      alt={`Fotografía real detallada de ${modalPart.name}`}
+                      className="zoomable-img"
+                      onClick={() =>
+                        onOpenLightbox?.({
+                          src: modalPart.photo,
+                          alt: modalPart.name,
+                          title: `${modalPart.fig} · ${modalPart.name}`,
+                          kicker: modalPart.englishName,
+                          caption: modalPart.lookFor,
+                          credit: modalPart.credit,
+                          studioMat: modalPart.studioMat,
+                        })
+                      }
+                    />
+                  )}
+                  {modalVisual !== 'svg' && onOpenLightbox && (
+                    <button
+                      type="button"
+                      className="photo-zoom-trigger"
+                      aria-label={`Ampliar fotografía de ${modalPart.name}`}
+                      onClick={() => {
+                        const src = modalVisual === 'secondary' ? modalPart.secondaryPhoto : modalPart.photo;
+                        onOpenLightbox({
+                          src,
+                          alt: modalPart.name,
+                          title: `${modalPart.fig} · ${modalPart.name}`,
+                          kicker: modalPart.englishName,
+                          caption: modalPart.lookFor,
+                          credit:
+                            modalVisual === 'secondary'
+                              ? 'Wikimedia Commons · Volvo 240 Lambda O₂ Sensor (CC BY-SA 3.0)'
+                              : modalPart.credit,
+                          studioMat: modalVisual !== 'secondary' && modalPart.studioMat,
+                        });
+                      }}
+                    >
+                      <ZoomIn size={14} /> 2× Lupa
+                    </button>
                   )}
                 </div>
-                <p className="atlas-credit">Referencia visual: {modalPart.credit}</p>
+                <p className="atlas-credit">
+                  Referencia visual:{' '}
+                  {modalVisual === 'svg'
+                    ? 'Esquema técnico anatómico · PAR MOTOR'
+                    : modalVisual === 'secondary'
+                      ? 'Wikimedia Commons · Volvo 240 Lambda O₂ Sensor (CC BY-SA 3.0)'
+                      : modalPart.credit}
+                </p>
 
                 <div className="analogy-callout" style={{ marginTop: 12 }}>
                   <strong

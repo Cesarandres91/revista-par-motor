@@ -10,6 +10,7 @@ import SimulatorsLab from './components/SimulatorsLab';
 import SymptomDiagnosticHub from './components/SymptomDiagnosticHub';
 import GarageEvolution from './components/GarageEvolution';
 import CollectionRoadmap from './components/CollectionRoadmap';
+import ImageLightbox from './components/ImageLightbox';
 import { ENGINE_PARTS } from './data/volvoEngineBay';
 
 const STORAGE_KEY = 'par_motor_progress_v2';
@@ -33,6 +34,7 @@ function loadProgress() {
 export default function App() {
   const [theme, setTheme] = useState('light');
   const [atlasModalPartId, setAtlasModalPartId] = useState(null);
+  const [lightboxItem, setLightboxItem] = useState(null);
 
   const initial = loadProgress();
   const [exploredEngine, setExploredEngine] = useState(() => initial?.engine || new Set([ENGINE_PARTS[0].id]));
@@ -92,28 +94,34 @@ export default function App() {
       />
 
       <main>
-        <CoverSpread />
+        <CoverSpread onOpenLightbox={setLightboxItem} />
         <BeginnerZeroGate checkedItems={zeroChecks} onToggleCheck={toggleZeroCheck} />
         <EngineBayExplorer
           exploredIds={exploredEngine}
           onExplorePart={addToSet(setExploredEngine)}
           onOpenAtlasPart={(id) => setAtlasModalPartId(id)}
+          onOpenLightbox={setLightboxItem}
         />
-        <CutawayAnatomy />
+        <CutawayAnatomy onOpenLightbox={setLightboxItem} />
         <FullCarChassisExplorer
           onOpenAtlasPart={(id) => setAtlasModalPartId(id)}
           onExploreChassis={addToSet(setExploredChassis)}
+          onOpenLightbox={setLightboxItem}
         />
         <PartsEncyclopedia
           activeModalPartId={atlasModalPartId}
           onOpenPart={(id) => setAtlasModalPartId(id)}
           onCloseModal={() => setAtlasModalPartId(null)}
+          onOpenLightbox={setLightboxItem}
+          isLightboxOpen={Boolean(lightboxItem)}
         />
         <SimulatorsLab onMissionComplete={addToSet(setCompletedMissions)} />
         <SymptomDiagnosticHub />
-        <GarageEvolution />
+        <GarageEvolution onOpenLightbox={setLightboxItem} />
         <CollectionRoadmap />
       </main>
+
+      <ImageLightbox item={lightboxItem} onClose={() => setLightboxItem(null)} />
 
       <footer className="mag-footer">
         <span>PAR MOTOR · EDICIÓN Nº 01 · GARAJE ESCUELA: VOLVO 245 ↔ MAZDA 3 (2026) → ROBÓTICA</span>

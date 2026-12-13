@@ -11,6 +11,7 @@ import {
   GitBranch,
   Search,
   Wrench,
+  ZoomIn,
 } from 'lucide-react';
 import { CHASSIS_LAYERS, CHASSIS_LINKS, CHASSIS_NODES, TIRE_PRESETS } from '../data/fullChassis';
 import VolvoXRayChassisSVG from './illustrations/VolvoXRayChassisSVG';
@@ -19,7 +20,7 @@ import ClutchParkingLab from './ClutchParkingLab';
 
 const LAYER_COLOR = Object.fromEntries(CHASSIS_LAYERS.map((l) => [l.id, l.color]));
 
-export default function FullCarChassisExplorer({ onOpenAtlasPart, onExploreChassis }) {
+export default function FullCarChassisExplorer({ onOpenAtlasPart, onExploreChassis, onOpenLightbox }) {
   const [selectedId, setSelectedId] = useState(CHASSIS_NODES[3].id);
   const [activeLayer, setActiveLayer] = useState('all');
   const [showAllLinks, setShowAllLinks] = useState(true);
@@ -199,7 +200,7 @@ export default function FullCarChassisExplorer({ onOpenAtlasPart, onExploreChass
                   onClick={() => handleSelectNode(node.id)}
                 >
                   {node.number}
-                  <span className="hotspot-tooltip">
+                  <span className={`hotspot-tooltip ${node.x < 22 ? 'align-left' : node.x > 78 ? 'align-right' : ''}`}>
                     {node.number}. {node.name}
                   </span>
                 </button>
@@ -276,8 +277,39 @@ export default function FullCarChassisExplorer({ onOpenAtlasPart, onExploreChass
             </div>
           ) : (
             <div className="real-photo-frame">
-              <img src={selected.photo} alt={`Fotografía real de ${selected.name}`} />
+              <img
+                src={selected.photo}
+                alt={`Fotografía real de ${selected.name}`}
+                className="zoomable-img"
+                onClick={() =>
+                  onOpenLightbox?.({
+                    src: selected.photo,
+                    alt: selected.name,
+                    title: `Chasis #${selected.number} · ${selected.name}`,
+                    kicker: 'Fotografía real · Mapa de Chasis Volvo 245',
+                    caption: selected.summary,
+                  })
+                }
+              />
               <span className="real-photo-ribbon">FOTO REAL DE LA PIEZA</span>
+              {onOpenLightbox && (
+                <button
+                  type="button"
+                  className="photo-zoom-trigger"
+                  aria-label={`Ampliar fotografía de ${selected.name}`}
+                  onClick={() =>
+                    onOpenLightbox({
+                      src: selected.photo,
+                      alt: selected.name,
+                      title: `Chasis #${selected.number} · ${selected.name}`,
+                      kicker: 'Fotografía real · Mapa de Chasis Volvo 245',
+                      caption: selected.summary,
+                    })
+                  }
+                >
+                  <ZoomIn size={14} /> 2×
+                </button>
+              )}
             </div>
           )}
 
