@@ -12,6 +12,7 @@ import GarageEvolution from './components/GarageEvolution';
 import CollectionRoadmap from './components/CollectionRoadmap';
 import ImageLightbox from './components/ImageLightbox';
 import ParkingCornerGameModal from './components/ParkingCornerGameModal';
+import WorkshopGameModal from './components/WorkshopGameModal';
 import { ENGINE_PARTS } from './data/volvoEngineBay';
 
 const STORAGE_KEY = 'par_motor_progress_v2';
@@ -38,6 +39,7 @@ export default function App() {
   const [lightboxItem, setLightboxItem] = useState(null);
   const [activeSimTab, setActiveSimTab] = useState('parking-sim');
   const [gameModal, setGameModal] = useState({ open: false, mode: 'parking' });
+  const [workshopOpen, setWorkshopOpen] = useState(false);
 
   const openGameModal = (mode = 'parking') => {
     setGameModal({ open: true, mode });
@@ -99,6 +101,7 @@ export default function App() {
         progressDone={progressDone}
         progressTotal={progressTotal}
         onOpenGame={openGameModal}
+        onOpenWorkshop={() => setWorkshopOpen(true)}
       />
 
       <main>
@@ -122,7 +125,7 @@ export default function App() {
           onOpenPart={(id) => setAtlasModalPartId(id)}
           onCloseModal={() => setAtlasModalPartId(null)}
           onOpenLightbox={setLightboxItem}
-          isLightboxOpen={Boolean(lightboxItem) || gameModal.open}
+          isLightboxOpen={Boolean(lightboxItem) || gameModal.open || workshopOpen}
         />
         <SimulatorsLab
           activeTab={activeSimTab}
@@ -130,7 +133,7 @@ export default function App() {
           onMissionComplete={addToSet(setCompletedMissions)}
           onOpenGame={openGameModal}
         />
-        <SymptomDiagnosticHub />
+        <SymptomDiagnosticHub onOpenWorkshop={() => setWorkshopOpen(true)} />
         <GarageEvolution onOpenLightbox={setLightboxItem} />
         <CollectionRoadmap />
       </main>
@@ -140,6 +143,12 @@ export default function App() {
         isOpen={gameModal.open}
         initialMode={gameModal.mode}
         onClose={() => setGameModal((g) => ({ ...g, open: false }))}
+        onMissionComplete={addToSet(setCompletedMissions)}
+      />
+      <WorkshopGameModal
+        isOpen={workshopOpen}
+        onClose={() => setWorkshopOpen(false)}
+        onOpenDrivingGame={(m) => openGameModal(m)}
         onMissionComplete={addToSet(setCompletedMissions)}
       />
 

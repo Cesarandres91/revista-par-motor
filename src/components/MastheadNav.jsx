@@ -1,5 +1,5 @@
 import React from 'react';
-import { Gamepad2, Moon, Sun } from 'lucide-react';
+import { Gamepad2, Moon, Sun, Wrench } from 'lucide-react';
 
 const NAV_LINKS = [
   { href: '#nivel-cero', label: 'Nivel 0' },
@@ -11,7 +11,7 @@ const NAV_LINKS = [
   { href: '#evolucion', label: 'Mazda → Robot' },
 ];
 
-export default function MastheadNav({ theme, onToggleTheme, progressDone, progressTotal, onOpenGame }) {
+export default function MastheadNav({ theme, onToggleTheme, progressDone, progressTotal, onOpenGame, onOpenWorkshop }) {
   const pct = Math.min(100, Math.round((progressDone / Math.max(1, progressTotal)) * 100));
 
   return (
@@ -39,6 +39,17 @@ export default function MastheadNav({ theme, onToggleTheme, progressDone, progre
               <i style={{ width: `${pct}%` }} />
             </span>
           </div>
+          {onOpenWorkshop && (
+            <button
+              type="button"
+              className="play-workshop-btn"
+              onClick={onOpenWorkshop}
+              title="Jugar MVP: Turno de Taller · Protocolo Anti-Estafas (5 casos reales)"
+            >
+              <Wrench size={13} />
+              <span>Taller MVP</span>
+            </button>
+          )}
           {onOpenGame && (
             <button
               type="button"

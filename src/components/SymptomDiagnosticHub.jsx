@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle2, ShieldCheck, Stethoscope } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ShieldCheck, Stethoscope, Wrench } from 'lucide-react';
 import { MODERN_DRIVER_ESSENTIALS, SYMPTOM_CASES, USED_CAR_CHECKLIST } from '../data/symptomTranslator';
 
 const SYMPTOM_FILTERS = [
@@ -10,7 +10,7 @@ const SYMPTOM_FILTERS = [
   { id: 'vibracion', label: 'Pedal y frenos' },
 ];
 
-export default function SymptomDiagnosticHub() {
+export default function SymptomDiagnosticHub({ onOpenWorkshop }) {
   const [activeTab, setActiveTab] = useState('symptoms'); // 'modern' | 'symptoms'
   const [filter, setFilter] = useState('all');
   const [showUsedChecklist, setShowUsedChecklist] = useState(false);
@@ -35,6 +35,21 @@ export default function SymptomDiagnosticHub() {
           Dos herramientas para la vida real: una guía preventiva para autos actuales (ABS en lluvia, DSC, pauta cada 10.000 km, DOT) y un diagnosticador con semáforo de urgencia y preguntas exactas para que nunca te engañen en un taller.
         </p>
       </div>
+
+      {onOpenWorkshop && (
+        <div className="workshop-cta-banner">
+          <div className="workshop-cta-copy">
+            <span className="callout-tag">NUEVO MINI-JUEGO MVP · PROTOCOLO ANTI-ESTAFAS</span>
+            <h3>¿Puedes detectar la falla real antes de que estafen al cliente?</h3>
+            <p>
+              Juega <strong>Turno de Taller</strong>: 5 casos reales con fotos del Volvo 245 y Mazda 3, escáner OBD-II en vivo, prueba de ruta y checklist pre-compra.
+            </p>
+          </div>
+          <button type="button" className="btn-primary workshop-cta-btn" onClick={onOpenWorkshop}>
+            <Wrench size={15} /> Abrir Turno de Taller (MVP) →
+          </button>
+        </div>
+      )}
 
       <div className="segmented-bar" style={{ maxWidth: 660, marginBottom: 20 }}>
         <button
