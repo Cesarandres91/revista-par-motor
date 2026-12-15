@@ -3319,6 +3319,264 @@
   margin-bottom: 8px;
 }
 
+/* ==================== BLOCK B #7: LIVE INTERACTIVE INSTRUMENT MICRO-PROBES ==================== */
+.wb-live-probe-card {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  width: min(92%, 370px);
+  z-index: 9;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: rgba(11, 16, 26, 0.96);
+  border: 2px solid #4fd1ff;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.72);
+  cursor: pointer;
+  animation: wbProbeIn 0.2s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+.wb-live-probe-card.kind-multimeter {
+  border-color: #f2b824;
+  box-shadow: 0 14px 32px rgba(242, 184, 36, 0.22), 0 8px 24px rgba(0, 0, 0, 0.75);
+}
+
+.wb-live-probe-card.sev-bad.settled {
+  border-color: #ff5a45;
+}
+
+.wb-live-probe-card.sev-ok.settled {
+  border-color: #4cd98b;
+}
+
+@keyframes wbProbeIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.wb-probe-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #f2b824;
+  letter-spacing: 0.03em;
+}
+
+.wb-probe-head small {
+  color: #8ee2ff;
+  font-size: 10px;
+}
+
+.wb-live-probe-card.settled .wb-probe-head small {
+  color: #4cd98b;
+}
+
+.wb-probe-lcd-screen {
+  background: #0d1a14;
+  border: 1.5px solid rgba(76, 217, 139, 0.35);
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+
+.wb-live-probe-card.kind-multimeter .wb-probe-lcd-screen {
+  background: #141c13;
+  border-color: rgba(242, 184, 36, 0.48);
+}
+
+.wb-probe-lcd-screen small,
+.wb-probe-lcd-col small {
+  display: block;
+  font-size: 10.5px;
+  color: #93a6c0;
+  margin-bottom: 3px;
+}
+
+.wb-probe-val {
+  display: block;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 14px;
+  font-weight: 800;
+  color: #72ffad;
+  line-height: 1.25;
+}
+
+.wb-live-probe-card.sev-bad.settled .wb-probe-val {
+  color: #ff8b7b;
+}
+
+.wb-probe-bar-track {
+  margin-top: 7px;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.wb-probe-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: #4fd1ff;
+  transition: width 0.55s ease, background 0.25s ease;
+}
+
+.wb-probe-bar-fill.sweeping {
+  width: 62%;
+  animation: wbSweepBar 0.7s ease-in-out infinite alternate;
+}
+
+.wb-probe-bar-fill.sev-ok {
+  width: 88%;
+  background: #4cd98b;
+}
+
+.wb-probe-bar-fill.sev-warn {
+  width: 72%;
+  background: #f2b824;
+}
+
+.wb-probe-bar-fill.sev-bad {
+  width: 96%;
+  background: #ff5a45;
+}
+
+@keyframes wbSweepBar {
+  from { width: 22%; }
+  to { width: 84%; }
+}
+
+/* CO2 CHEMICAL BLOCK TESTER TUBE */
+.wb-probe-co2-chamber {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.wb-co2-tube {
+  position: relative;
+  width: 34px;
+  height: 54px;
+  border-radius: 6px 6px 14px 14px;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  background: linear-gradient(180deg, #1b6fe8 0%, #0d45a6 100%);
+  overflow: hidden;
+  flex-shrink: 0;
+  transition: background 0.65s ease, box-shadow 0.4s ease;
+}
+
+.wb-co2-tube.stayed-ok {
+  background: linear-gradient(180deg, #2788ff 0%, #1152c2 100%);
+  box-shadow: 0 0 14px rgba(39, 136, 255, 0.55);
+}
+
+.wb-co2-tube.shifted-bad {
+  background: linear-gradient(180deg, #e5d62e 0%, #b59d12 100%);
+  box-shadow: 0 0 16px rgba(229, 214, 46, 0.65);
+}
+
+.co2-bubble {
+  position: absolute;
+  bottom: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.75);
+  animation: co2Rise 0.85s linear infinite;
+}
+
+.co2-bubble.b1 { left: 7px; animation-delay: 0s; }
+.co2-bubble.b2 { left: 15px; width: 5px; height: 5px; animation-delay: 0.28s; }
+.co2-bubble.b3 { left: 21px; width: 4px; height: 4px; animation-delay: 0.52s; }
+
+@keyframes co2Rise {
+  from { transform: translateY(0); opacity: 0.9; }
+  to { transform: translateY(-42px); opacity: 0.1; }
+}
+
+.wb-road-listen-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wb-road-listen-prompt strong {
+  color: #f2b824;
+  font-size: 13px;
+}
+
+.wb-road-listen-prompt small {
+  color: #cfd9ec;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+/* ==================== BLOCK B #8: WORKSHOP UPGRADES TABS IN MARKET ==================== */
+.market-tab-bar {
+  display: flex;
+  gap: 8px;
+  padding: 10px 18px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.market-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: 8px 8px 0 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  border-bottom: none;
+  background: rgba(15, 21, 32, 0.75);
+  color: #a8b5cd;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.market-tab-btn.active {
+  background: #1b2436;
+  border-color: var(--ag-amber);
+  color: var(--ag-amber);
+}
+
+.market-tool-art.upgrade-art {
+  background: radial-gradient(circle at 50% 45%, rgba(242, 184, 36, 0.18), rgba(14, 19, 30, 0.94));
+}
+
+.market-upgrade-icon-badge {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  background: rgba(242, 184, 36, 0.14);
+  border: 2px solid rgba(242, 184, 36, 0.45);
+  color: #f2b824;
+}
+
+.market-hero-upgrade-icon {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
+  background: rgba(242, 184, 36, 0.16);
+  border: 2px solid rgba(242, 184, 36, 0.55);
+  color: #f2b824;
+  flex-shrink: 0;
+}
+
 @media (max-width: 680px) {
   .ag-HUD-header.compact-hud {
     padding: 5px 8px;

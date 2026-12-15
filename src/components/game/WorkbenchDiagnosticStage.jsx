@@ -105,12 +105,37 @@ function computeInitialTimeBudget(caseData, isGuided, extraTimePerk) {
   return modeBase + extraTimePerk;
 }
 
+/**
+ * In Mecánico & Maestro Solo, trims long parenthetical/explanatory spoilers from verdict buttons
+ * so the player selects the concrete workshop action rather than the longest explanation.
+ */
+function formatVerdictOptionLabel(title, isGuided) {
+  if (isGuided || !title) return title;
+  let clean = title.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+  const dashIdx = clean.indexOf(' — ');
+  if (dashIdx >= 16) clean = clean.slice(0, dashIdx).trim();
+  const colonIdx = clean.indexOf(': ');
+  if (colonIdx >= 18 && clean.length - colonIdx > 22) clean = clean.slice(0, colonIdx).trim();
+  return clean || title;
+}
+
+function getProbeKind(toolId) {
+  if (toolId === 'multimeter') return 'multimeter';
+  if (toolId === 'co2_tester') return 'co2';
+  if (toolId === 'smoke_machine') return 'smoke';
+  if (toolId === 'dipstick_fluids') return 'fluid';
+  if (toolId === 'torque_micrometer') return 'micrometer';
+  if (toolId === 'obd_basic' || toolId === 'obd_pro') return 'obd';
+  return 'visual';
+}
+
 export default function WorkbenchDiagnosticStage({
   currentCase,
   dayNumber = 1,
   tierInfo = null,
   toolsCatalog = [],
   ownedTools = [],
+  ownedUpgrades = [],
   unlockedPerks = [],
   receptionNote = null,
   animeBays = {},
@@ -126,7 +151,12 @@ export default function WorkbenchDiagnosticStage({
   onProceedAfterVerdict,
 }) {
   const isGuided = mentorLevel === 'guided';
-  const extraTimePerk = unlockedPerks.includes('perk_load_master') ? 5 : 0;
+  const hasCoffeeBar = ownedUpgrades.includes('upgrade_coffee_bar');
+  const hasLedBay = ownedUpgrades.includes('upgrade_led_bay');
+  const hasFastLift = ownedUpgrades.includes('upgrade_fast_lift');
+  const hasTougeNeon = ownedUpgrades.includes('upgrade_touge_neon');
+
+  const extraTimePerk = (unlockedPerks.includes('perk_load_master') ? 5 : 0) + (hasCoffeeBar ? 6 : 0);
   const hasThermalEye = unlockedPerks.includes('perk_thermal_eye');
   const hasChassisPerk = unlockedPerks.includes('perk_chassis_pilot');
   const hasCanAnalyst = unlockedPerks.includes('perk_can_analyst');
@@ -150,6 +180,7 @@ export default function WorkbenchDiagnosticStage({
   const [selectedProofIds, setSelectedProofIds] = useState([]);
   const [lastFinding, setLastFinding] = useState(null);
   const [activeFx, setActiveFx] = useState(null);
+  const [liveProbe, setLiveProbe] = useState(null); // { id, kind, toolId, label, value, severity, settled }
   const [toastMsg, setToastMsg] = useState(null);
 
   // OBD & Road Test interactive state
@@ -157,6 +188,7 @@ export default function WorkbenchDiagnosticStage({
   const [obdThrottle, setObdThrottle] = useState(15);
   const [roadUnlocked, setRoadUnlocked] = useState(false);
   const [roadAction, setRoadAction] = useState('straight');
+  const [roadTestedActions, setRoadTestedActions] = useState([]);
 
   // Mentor Kenji hints
   const [hintTier, setHintTier] = useState(mentorLevel === 'guided' || hasCanAnalyst ? 1 : 0);
@@ -178,11 +210,13 @@ export default function WorkbenchDiagnosticStage({
     setSelectedProofIds(isGuided && receptionNote ? ['driving-reception-clue'] : []);
     setLastFinding(null);
     setActiveFx(null);
+    setLiveProbe(null);
     setToastMsg(null);
     setObdConnected(false);
     setObdThrottle(15);
     setRoadUnlocked(false);
     setRoadAction('straight');
+    setRoadTestedActions([]);
     setHintTier(mentorLevel === 'guided' || hasCanAnalyst ? 1 : 0);
     setMentorMood('idle');
     setDraftVerdictId(null);
@@ -268,8 +302,11 @@ export default function WorkbenchDiagnosticStage({
     if (hasThermalEye && (toolUsed === 'dipstick_fluids' || toolUsed === 'co2_tester')) {
       cost = Math.max(2, cost - 2);
     }
-    if (hasChassisPerk && toolUsed === 'lift_stands') {
-      cost = Math.max(3, cost - 3);
+    if ((hasChassisPerk || hasFastLift) && toolUsed === 'lift_stands') {
+      cost = Math.max(2, cost - 3);
+    }
+    if (hasLedBay) {
+      cost = Math.max(2, cost - 1);
     }
     return cost;
   };
@@ -359,6 +396,27 @@ export default function WorkbenchDiagnosticStage({
       setActiveFx((cur) => (cur?.x === pt.x && cur?.y === pt.y ? null : cur));
     }, 2400);
 
+    // Interactive animated micro-probe widget for real instruments (Multimeter, CO2, Smoke, Fluids, Micrometer)
+    const probeKind = getProbeKind(toolToUse);
+    if (!pt.danger && probeKind !== 'visual') {
+      const probeId = `${pt.id}-${Date.now()}`;
+      setLiveProbe({
+        id: probeId,
+        kind: probeKind,
+        toolId: toolToUse,
+        label: pt.label,
+        value: pt.measurementValue || pt.findingTitle,
+        severity: pt.severity || 'info',
+        settled: false,
+      });
+      setTimeout(() => {
+        setLiveProbe((cur) => (cur?.id === probeId ? { ...cur, settled: true } : cur));
+      }, 720);
+      setTimeout(() => {
+        setLiveProbe((cur) => (cur?.id === probeId ? null : cur));
+      }, 2700);
+    }
+
     if (pt.danger) {
       workshopAudio.playParkBeep(true);
       setMentorMood('warn');
@@ -412,15 +470,23 @@ export default function WorkbenchDiagnosticStage({
 
   const handleStartRoadTest = () => {
     if (roadUnlocked || resolvedResult) return;
-    const cost = hasChassisPerk ? 9 : 12;
+    const cost = Math.max(6, (hasChassisPerk ? 9 : 12) - (hasFastLift ? 3 : 0));
     consumeTimeOrOvertime(cost);
     setRoadUnlocked(true);
     setIgnition('RUN');
+    setRoadTestedActions(isGuided ? ['straight', 'left'] : ['straight']);
     if (isGuided) {
       setSelectedProofIds((prev) => (prev.includes('road-bench-clue') ? prev : [...prev, 'road-bench-clue']));
     }
     workshopAudio.playToolSfx('crank_start');
   };
+
+  const handleSelectRoadAction = (act) => {
+    setRoadAction(act);
+    setRoadTestedActions((prev) => (prev.includes(act) ? prev : [...prev, act]));
+  };
+
+  const roadRevealed = isGuided || roadTestedActions.length >= 2;
 
   const collectedEvidence = useMemo(() => {
     const list = [];
@@ -452,7 +518,7 @@ export default function WorkbenchDiagnosticStage({
         isProShortcut: ownedTools.includes('obd_pro'),
       });
     }
-    if (roadUnlocked && currentCase.roadTestConfig) {
+    if (roadUnlocked && roadRevealed && currentCase.roadTestConfig) {
       list.push({
         id: 'road-bench-clue',
         findingTitle: `Prueba de Ruta (${currentCase.roadTestConfig.speedKmh} km/h)`,
@@ -468,7 +534,7 @@ export default function WorkbenchDiagnosticStage({
       });
     }
     return list;
-  }, [currentCase, inspectedIds, obdConnected, roadUnlocked, roadAction, ownedTools, receptionNote]);
+  }, [currentCase, inspectedIds, obdConnected, roadUnlocked, roadRevealed, roadAction, ownedTools, receptionNote]);
 
   const realMeasurementsCount = collectedEvidence.filter(
     (e) => e.id !== 'driving-reception-clue' && !e.danger,
@@ -510,6 +576,10 @@ export default function WorkbenchDiagnosticStage({
     const speedThreshold = Math.max(8, Math.round(initialTimeBudget * 0.35));
     const speedBonus = isCorrect && !blindGuess && timeLeft >= speedThreshold ? 20 : 0;
     const tribologyBonus = isCorrect && !blindGuess && hasTribologyBonus ? 20 : 0;
+    const baseWorkshopProfit = verdict.workshopProfit || 140;
+    const liftProfitBonus = isCorrect && !blindGuess && hasFastLift ? Math.round(baseWorkshopProfit * 0.1) : 0;
+    const neonPrestigeBonus = isCorrect && !blindGuess && hasTougeNeon ? 20 : 0;
+    const upgradeBonus = liftProfitBonus + neonPrestigeBonus;
 
     let totalCashDelta = 0;
     let pendingChargeback = 0;
@@ -517,11 +587,12 @@ export default function WorkbenchDiagnosticStage({
 
     if (isCorrect) {
       totalCashDelta =
-        (verdict.workshopProfit || 140) +
+        baseWorkshopProfit +
         evidenceBonus +
         proForensicBonus +
         speedBonus +
-        tribologyBonus;
+        tribologyBonus +
+        upgradeBonus;
       if (blindGuess) {
         // Blind lucky guess without measuring anything under the hood!
         repDelta = Math.max(-5, repDelta - 14);
@@ -849,7 +920,7 @@ export default function WorkbenchDiagnosticStage({
                     // Never highlight danger traps in inviting yellow pulse; only highlight matching tool in Novato Guiado!
                     const matchesEquipped = isGuided && !pt.danger && accepted.includes(equippedTool);
                     const playerOwnsAny = accepted.some((t) => ownedTools.includes(t));
-                    const showDangerSkull = (hasThermalEye || isGuided) && pt.danger && !done;
+                    const showDangerSkull = (hasThermalEye || hasLedBay || isGuided) && pt.danger && !done;
 
                     return (
                       <button
@@ -879,7 +950,7 @@ export default function WorkbenchDiagnosticStage({
                     );
                   })}
 
-                {activeFx && (
+                {activeFx && !liveProbe && (
                   <div
                     className="wb-tool-fx-pop"
                     style={{ left: `${Math.min(82, Math.max(18, activeFx.x))}%`, top: `${Math.max(18, activeFx.y)}%` }}
@@ -891,6 +962,69 @@ export default function WorkbenchDiagnosticStage({
                       <small>MEDICIÓN EN VIVO</small>
                       <strong>{activeFx.value}</strong>
                     </div>
+                  </div>
+                )}
+
+                {/* LIVE INTERACTIVE INSTRUMENT MICRO-PROBE (Multimeter LCD / CO2 Chemical Shift / Smoke PSI / Fluid Meter) */}
+                {liveProbe && (
+                  <div
+                    className={`wb-live-probe-card kind-${liveProbe.kind} sev-${liveProbe.severity} ${liveProbe.settled ? 'settled' : 'measuring'}`}
+                    role="status"
+                    onClick={() => setLiveProbe(null)}
+                    title="Toca para cerrar"
+                  >
+                    <div className="wb-probe-head">
+                      <span>
+                        {liveProbe.kind === 'multimeter'
+                          ? '⚡ MULTÍMETRO DIGITAL 12V'
+                          : liveProbe.kind === 'co2'
+                            ? '🧪 TEST QUÍMICO CO₂'
+                            : liveProbe.kind === 'smoke'
+                              ? '💨 MÁQUINA DE HUMO PSI'
+                              : liveProbe.kind === 'micrometer'
+                                ? '📏 RELOJ COMPARADOR / DOT4'
+                                : liveProbe.kind === 'obd'
+                                  ? '📡 INTERROGACIÓN OBD-II'
+                                  : '🛢️ ANÁLISIS DE FLUIDOS'}
+                      </span>
+                      <small>{liveProbe.settled ? 'ESTABILIZADO ✓' : 'MIDIENDO...'}</small>
+                    </div>
+
+                    {liveProbe.kind === 'co2' ? (
+                      <div className="wb-probe-co2-chamber">
+                        <div className={`wb-co2-tube ${liveProbe.settled ? (liveProbe.severity === 'bad' ? 'shifted-bad' : 'stayed-ok') : 'base-blue'}`}>
+                          <span className="co2-bubble b1" />
+                          <span className="co2-bubble b2" />
+                          <span className="co2-bubble b3" />
+                        </div>
+                        <div className="wb-probe-lcd-col">
+                          <small>{liveProbe.label}</small>
+                          <strong className="wb-probe-val">
+                            {liveProbe.settled ? liveProbe.value : 'Burbujas pasando por reactivo azul...'}
+                          </strong>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="wb-probe-meter-body">
+                        <div className="wb-probe-lcd-screen">
+                          <small>{liveProbe.label}</small>
+                          <strong className="wb-probe-val">
+                            {liveProbe.settled
+                              ? liveProbe.value
+                              : liveProbe.kind === 'multimeter'
+                                ? '12.48 V → ...'
+                                : liveProbe.kind === 'smoke'
+                                  ? '0.8 PSI → presurizando...'
+                                  : 'Leyendo sonda...'}
+                          </strong>
+                          <div className="wb-probe-bar-track">
+                            <span
+                              className={`wb-probe-bar-fill ${liveProbe.settled ? `sev-${liveProbe.severity}` : 'sweeping'}`}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -920,7 +1054,7 @@ export default function WorkbenchDiagnosticStage({
                   const accepted = pt.acceptedTools || [pt.requiredTool];
                   const playerOwnsAny = accepted.some((t) => ownedTools.includes(t));
                   const reqToolObj = toolsCatalog.find((t) => t.id === pt.requiredTool);
-                  const showDangerWarn = (hasThermalEye || mentorLevel === 'guided') && pt.danger && !done;
+                  const showDangerWarn = (hasThermalEye || hasLedBay || isGuided) && pt.danger && !done;
 
                   return (
                     <button
@@ -1076,7 +1210,7 @@ export default function WorkbenchDiagnosticStage({
                   <h4>Salir a Prueba Dinámica ({currentCase.roadTestConfig.speedKmh} km/h)</h4>
                   <p>{currentCase.roadTestConfig.desc}</p>
                   <button type="button" className="anime-btn-primary" onClick={handleStartRoadTest}>
-                    Salir a Asfalto (-{hasChassisPerk ? 9 : 12} min)
+                    Salir a Asfalto (-{Math.max(6, (hasChassisPerk ? 9 : 12) - (hasFastLift ? 3 : 0))} min)
                   </button>
                 </div>
               ) : (
@@ -1105,40 +1239,51 @@ export default function WorkbenchDiagnosticStage({
                   </div>
 
                   <div className="wb-road-observation">
-                    <strong>
-                      {currentCase.roadTestConfig.observations?.[roadAction] ||
-                        currentCase.roadTestConfig.desc}
-                    </strong>
+                    {roadRevealed ? (
+                      <strong>
+                        {currentCase.roadTestConfig.observations?.[roadAction] ||
+                          currentCase.roadTestConfig.desc}
+                      </strong>
+                    ) : (
+                      <div className="wb-road-listen-prompt">
+                        <strong>
+                          🎧 Escucha el sonido real en vivo y compara al menos 2 maniobras distintas ({roadTestedActions.length}/2)
+                        </strong>
+                        <small>
+                          Prueba <strong>Curva Izquierda</strong> vs. <strong>Curva Derecha</strong> o <strong>Frenada</strong>: notarás el cambio acústico antes de anotar la observación escrita.
+                        </small>
+                      </div>
+                    )}
                   </div>
 
                   <div className="wb-road-btns">
                     <button
                       type="button"
                       className={`wb-drive-btn ${roadAction === 'left' ? 'active' : ''}`}
-                      onClick={() => setRoadAction('left')}
+                      onClick={() => handleSelectRoadAction('left')}
                     >
-                      ◀ Curva Izquierda (Carga Der.)
+                      ◀ Curva Izquierda (Carga Der.) {roadTestedActions.includes('left') ? '✓' : ''}
                     </button>
                     <button
                       type="button"
                       className={`wb-drive-btn ${roadAction === 'straight' ? 'active' : ''}`}
-                      onClick={() => setRoadAction('straight')}
+                      onClick={() => handleSelectRoadAction('straight')}
                     >
-                      ▲ Recta ({currentCase.roadTestConfig.speedKmh} km/h)
+                      ▲ Recta ({currentCase.roadTestConfig.speedKmh} km/h) {roadTestedActions.includes('straight') ? '✓' : ''}
                     </button>
                     <button
                       type="button"
                       className={`wb-drive-btn ${roadAction === 'right' ? 'active' : ''}`}
-                      onClick={() => setRoadAction('right')}
+                      onClick={() => handleSelectRoadAction('right')}
                     >
-                      Curva Derecha (Carga Izq.) ▶
+                      Curva Derecha (Carga Izq.) ▶ {roadTestedActions.includes('right') ? '✓' : ''}
                     </button>
                     <button
                       type="button"
                       className={`wb-drive-btn brake ${roadAction === 'brake' ? 'active' : ''}`}
-                      onClick={() => setRoadAction('brake')}
+                      onClick={() => handleSelectRoadAction('brake')}
                     >
-                      ■ Frenada Firme
+                      ■ Frenada Firme {roadTestedActions.includes('brake') ? '✓' : ''}
                     </button>
                   </div>
                 </div>
@@ -1297,7 +1442,7 @@ export default function WorkbenchDiagnosticStage({
                     className={`pp-verdict-choice ${isDraft ? 'draft-selected' : ''}`}
                     onClick={() => handleSelectDraftVerdict(v)}
                   >
-                    <span className="pp-v-title">{v.title}</span>
+                    <span className="pp-v-title">{formatVerdictOptionLabel(v.title, isGuided)}</span>
                     <span className="pp-v-price">
                       <DollarSign size={12} />
                       {v.price}

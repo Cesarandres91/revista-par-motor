@@ -24,6 +24,7 @@ import {
   STUDY_MODULES,
   TOOLS_CATALOG,
   WORKSHOP_PARKING_SLOTS,
+  WORKSHOP_UPGRADES_CATALOG,
 } from './data/gameCampaignData';
 import { EXTRA_VEHICLE_CASES } from './data/extraVehicleCases';
 import RadioTougeWidget from './components/game/RadioTougeWidget';
@@ -202,6 +203,7 @@ export default function App() {
   const [ownedTools, setOwnedTools] = useState(() =>
     Array.from(new Set([...STARTER_TOOL_IDS, ...(saved?.ownedTools || [])])),
   );
+  const [ownedUpgrades, setOwnedUpgrades] = useState(() => saved?.ownedUpgrades || []);
   const [completedModules, setCompletedModules] = useState(() => saved?.completedModules || []);
   const [unlockedPerks, setUnlockedPerks] = useState(() => saved?.unlockedPerks || []);
   const [solvedCases, setSolvedCases] = useState(() => saved?.solvedCases || {});
@@ -230,6 +232,8 @@ export default function App() {
     WORKSHOP_PARKING_SLOTS.find((s) => s.id === currentCase.parkingChallengeId) ||
     WORKSHOP_PARKING_SLOTS[0];
   const hasAckermannPerk = unlockedPerks.includes('perk_chassis_pilot');
+  const hasValetUpgrade = ownedUpgrades.includes('upgrade_valet_helper');
+  const hasTougeNeon = ownedUpgrades.includes('upgrade_touge_neon');
 
   const isDrivingMode = stage === 'parking_in' || stage === 'parking_out' || stage === 'free_parking';
 
@@ -253,6 +257,7 @@ export default function App() {
           reputation,
           totalSaved,
           ownedTools,
+          ownedUpgrades,
           completedModules,
           unlockedPerks,
           solvedCases,
@@ -277,6 +282,7 @@ export default function App() {
     reputation,
     totalSaved,
     ownedTools,
+    ownedUpgrades,
     completedModules,
     unlockedPerks,
     solvedCases,
@@ -314,6 +320,12 @@ export default function App() {
     setOwnedTools((prev) => [...prev, toolId]);
   };
 
+  const handleBuyUpgrade = (upgradeId, cost) => {
+    if (ownedUpgrades.includes(upgradeId) || cash < cost) return;
+    setCash((c) => Math.max(0, c - cost));
+    setOwnedUpgrades((prev) => [...prev, upgradeId]);
+  };
+
   const handleCompleteStudyModule = (modId, perkId) => {
     setCompletedModules((prev) => (prev.includes(modId) ? prev : [...prev, modId]));
     if (perkId) {
@@ -345,6 +357,7 @@ export default function App() {
     setReputation(CAMPAIGN_CONFIG.startingReputation);
     setTotalSaved(0);
     setOwnedTools([...STARTER_TOOL_IDS]);
+    setOwnedUpgrades([]);
     setSolvedCases({});
     setSafetyIncidents(0);
     setPendingChargebacks(0);
@@ -534,7 +547,7 @@ export default function App() {
               className="ag-hud-nav-btn market-glow"
               onClick={() => setMarketOpen(true)}
             >
-              <ShoppingBag size={13} /> Mercado ({ownedTools.length}/{TOOLS_CATALOG.length})
+              <ShoppingBag size={13} /> Mercado ({ownedTools.length + ownedUpgrades.length}/{TOOLS_CATALOG.length + WORKSHOP_UPGRADES_CATALOG.length})
             </button>
 
             <button
@@ -747,7 +760,7 @@ export default function App() {
                     <Car size={16} /> Aceptar Caso y Estacionar →
                   </button>
 
-                  {(slotStars >= 3 || hasAckermannPerk) && (
+                  {(slotStars >= 3 || hasAckermannPerk || hasValetUpgrade) && (
                     <button
                       type="button"
                       className="anime-btn-ghost"
@@ -758,7 +771,10 @@ export default function App() {
                         setStage('workbench');
                       }}
                     >
-                      <FastForward size={14} /> Ingreso Rápido 3★ →
+                      <FastForward size={14} />{' '}
+                      {hasValetUpgrade && slotStars < 3 && !hasAckermannPerk
+                        ? 'Ingreso Asistente Patio →'
+                        : 'Ingreso Rápido 3★ →'}
                     </button>
                   )}
 
@@ -799,6 +815,8 @@ export default function App() {
           mentorSprites={ANIME_MENTOR}
           mentorLevel={mentorLevel}
           hasAckermannPerk={hasAckermannPerk}
+          hasValetUpgrade={hasValetUpgrade}
+          hasTougeNeon={hasTougeNeon}
           parkingStars={parkingStars}
           curveStars={curveStars}
           onUpdateParkingStar={handleUpdateParkingStar}
@@ -816,6 +834,7 @@ export default function App() {
           tierInfo={currentTierInfo}
           toolsCatalog={TOOLS_CATALOG}
           ownedTools={ownedTools}
+          ownedUpgrades={ownedUpgrades}
           unlockedPerks={unlockedPerks}
           receptionNote={receptionDrivingNote}
           animeBays={ANIME_BAYS}
@@ -851,6 +870,8 @@ export default function App() {
           mentorSprites={ANIME_MENTOR}
           mentorLevel={mentorLevel}
           hasAckermannPerk={hasAckermannPerk}
+          hasValetUpgrade={hasValetUpgrade}
+          hasTougeNeon={hasTougeNeon}
           parkingStars={parkingStars}
           curveStars={curveStars}
           onUpdateParkingStar={handleUpdateParkingStar}
@@ -993,6 +1014,8 @@ export default function App() {
           mentorSprites={ANIME_MENTOR}
           mentorLevel={mentorLevel}
           hasAckermannPerk={hasAckermannPerk}
+          hasValetUpgrade={hasValetUpgrade}
+          hasTougeNeon={hasTougeNeon}
           parkingStars={parkingStars}
           curveStars={curveStars}
           onUpdateParkingStar={handleUpdateParkingStar}
@@ -1007,11 +1030,14 @@ export default function App() {
         onClose={() => setMarketOpen(false)}
         toolsCatalog={TOOLS_CATALOG}
         ownedTools={ownedTools}
+        upgradesCatalog={WORKSHOP_UPGRADES_CATALOG}
+        ownedUpgrades={ownedUpgrades}
         toolSprites={ANIME_TOOLS}
         mentorSprites={ANIME_MENTOR}
         cash={cash}
         unlockedPerks={unlockedPerks}
         onBuyTool={handleBuyTool}
+        onBuyUpgrade={handleBuyUpgrade}
       />
 
       <StudyAcademyModal

@@ -52,6 +52,8 @@ export default function WorkshopParkingStage({
   mentorSprites = null,
   mentorLevel = 'guided', // 'guided' | 'normal' | 'expert'
   hasAckermannPerk = false,
+  hasValetUpgrade = false,
+  hasTougeNeon = false,
   parkingStars = {},
   curveStars = {},
   onUpdateParkingStar,
@@ -103,7 +105,7 @@ export default function WorkshopParkingStage({
   const track = CORNERING_TRACKS[curveIdx] || CORNERING_TRACKS[0];
 
   const masteredStars = parkingStars[activeChallenge.id] || 0;
-  const canFastDeliver = isDelivery && (masteredStars >= 3 || hasAckermannPerk);
+  const canFastDeliver = isDelivery && (masteredStars >= 3 || hasAckermannPerk || hasValetUpgrade);
 
   const [hud, setHud] = useState({
     speedKmh: 0,
@@ -1109,7 +1111,15 @@ export default function WorkshopParkingStage({
     workshopAudio.silenceEngine();
     const stars = fastAssisted ? 3 : mentorRescue ? 1 : hud.won?.stars || 2;
     const bumps = fastAssisted ? 0 : mentorRescue ? hud.bumps : hud.won?.bumps || 0;
-    const tipBonus = !fastAssisted && !mentorRescue && stars === 3 && isDelivery ? 30 : stars >= 2 && !mentorRescue ? 15 : 0;
+    const neonBonus = hasTougeNeon ? 10 : 0;
+    const tipBonus =
+      isDelivery && fastAssisted && hasValetUpgrade
+        ? 30 + neonBonus
+        : !fastAssisted && !mentorRescue && stars === 3 && isDelivery
+          ? 30 + neonBonus
+          : stars >= 2 && !mentorRescue
+            ? 15
+            : 0;
     onComplete?.({
       stars,
       bumps,

@@ -190,6 +190,78 @@ export const TOOLS_CATALOG = [
 ];
 
 /* ============================================================================
+ * 1B. MEJORAS DE INFRAESTRUCTURA DEL TALLER (Mid-to-Late Game · Días 3–10)
+ * ============================================================================ */
+
+export const WORKSHOP_UPGRADES_CATALOG = [
+  {
+    id: 'upgrade_coffee_bar',
+    name: 'Cafetera Espresso de Recepción',
+    shortName: 'Cafetera Espera',
+    icon: 'coffee',
+    price: 180,
+    category: 'Atención al Cliente',
+    shortDesc: 'Un buen café calma a cualquier conductor apurado mientras revisas su motor.',
+    howItWorks:
+      'En talleres reales, una sala de espera cómoda y transparente reduce la ansiedad del cliente y te regala margen para medir con rigor sin presiones ni atajos.',
+    unlockBenefit: '+6 minutos extra en el reloj de cada diagnóstico (menos riesgo de horas extra y más bonos de velocidad).',
+    kenjiQuote: '“Un cliente con café caliente te deja trabajar con ciencia en vez de apurarte a cambiar piezas.”',
+  },
+  {
+    id: 'upgrade_led_bay',
+    name: 'Iluminación LED de Foso 6000K',
+    shortName: 'LED de Foso',
+    icon: 'lightbulb',
+    price: 240,
+    category: 'Seguridad y Visibilidad',
+    shortDesc: 'Reflectores cenitales sin sombras sobre el vano motor y el foso.',
+    howItWorks:
+      'La luz blanca neutra de alto CRI delata al instante fugas de aceite, mangueras hinchadas, bornes sulfatados y tapas de radiador calientes bajo presión.',
+    unlockBenefit: '-1 minuto en cada inspección bajo el capó (mín. 2m) y resalta alertas de peligro incluso en Modo Oficio.',
+    kenjiQuote: '“Con buena luz ves la grieta en la manguera antes de gastar un minuto en desarmar nada.”',
+  },
+  {
+    id: 'upgrade_fast_lift',
+    name: 'Elevador Hidráulico Rápido 2 Columnas',
+    shortName: 'Elevador Rápido',
+    icon: 'zap',
+    price: 320,
+    category: 'Productividad del Box',
+    shortDesc: 'Levanta autos compactos y 4x4 en 20 segundos con traba neumática.',
+    howItWorks:
+      'Sustituye el gato manual en revisiones de tren delantero, frenos y transmisión, reduciendo tiempos muertos y aumentando la rentabilidad real por orden.',
+    unlockBenefit: '-3 minutos en pruebas de chasis y ruta, más +10% de ganancia base en cada diagnóstico honesto.',
+    kenjiQuote: '“El elevador se paga solo en dos jornadas: menos espalda rota y más margen limpio por auto.”',
+  },
+  {
+    id: 'upgrade_touge_neon',
+    name: 'Cartel Neón “PAR MOTOR · TOUGE”',
+    shortName: 'Cartel Neón Touge',
+    icon: 'sparkles',
+    price: 380,
+    category: 'Prestigio y Marca',
+    shortDesc: 'Letrero japonés retro que atrae entusiastas y conductores que valoran la honestidad.',
+    howItWorks:
+      'La reputación visible atrae clientes dispuestos a recompensar un diagnóstico transparente que les salvó cientos de dólares en reparaciones falsas.',
+    unlockBenefit: '+$20 de bonificación de prestigio en cada caso honesto y +$10 extra en propinas de entrega 0 roces.',
+    kenjiQuote: '“Cuando ese neón brilla de noche, medio barrio sabe que aquí no se vende humo.”',
+  },
+  {
+    id: 'upgrade_valet_helper',
+    name: 'Asistente de Patio Certificado',
+    shortName: 'Asistente Patio',
+    icon: 'car',
+    price: 450,
+    category: 'Logística de Patio',
+    shortDesc: 'Un ayudante entrenado en Ackermann que maniobra autos cuando quieras avanzar rápido.',
+    howItWorks:
+      'Te permite delegar la entrada o salida de cualquier cajón cuando el taller está lleno, manteniendo maniobras impecables sin perder tus bonos.',
+    unlockBenefit: 'Desbloquea Ingreso y Entrega Rápida en cualquier box (aunque no tengas 3★ aún) conservando la propina completa (+$30).',
+    kenjiQuote: '“Siempre puedes estacionar tú mismo cuando te provoque, pero tener respaldo en hora pico es de taller grande.”',
+  },
+];
+
+/* ============================================================================
  * 2. ZONAS DE PATIO Y BOXES DEL TALLER (Mapeo 1:1 con PARKING_CHALLENGES)
  * ============================================================================ */
 
