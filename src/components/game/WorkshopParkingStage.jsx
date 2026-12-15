@@ -1,0 +1,2090 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Camera,
+  Car,
+  CheckCircle2,
+  Compass,
+  Eye,
+  EyeOff,
+  FastForward,
+  Flag,
+  Gamepad2,
+  HelpCircle,
+  RotateCcw,
+  Route,
+  Sparkles,
+  Star,
+} from 'lucide-react';
+import {
+  PARKING_CHALLENGES,
+  PARKING_VEHICLES,
+  bodyCenterToRearAxle,
+  computeAckermann,
+  computeIdealTrajectory,
+  evaluateParking,
+  getCarCorners,
+  getRectCorners,
+  minDistancePolys,
+  polysIntersect,
+  rearAxleToBodyCenter,
+} from '../../data/parkingChallenges';
+import { CORNERING_TRACKS, evaluateTrackPosition } from '../../data/corneringTracks';
+import { workshopAudio } from '../../utils/workshopAudio';
+
+/**
+ * Patio del Taller & Maniobras Reales 1:1 (Recepción, Entrega, Práctica y Pista Touge)
+ * Recicla toda la geometría Ackermann + SAT 1:1 y añade:
+ * - Síntomas mecánicos reales perceptibles al volante durante la Recepción
+ * - Mentor Kenji en vivo con expresiones anime 2D y consejos reales de calle
+ * - Entrega Rápida asistida cuando ya dominaste un tipo de cajón (3★) o tienes certificación Ackermann
+ */
+export default function WorkshopParkingStage({
+  phase = 'reception', // 'reception' | 'delivery' | 'practice'
+  initialMode = 'parking', // 'parking' | 'curves'
+  challengeId = 'paralelo',
+  vehicleId: initialVehicleId = 'mazda3-sedan',
+  slotInfo = null,
+  symptomFeel = null, // { text, mod: 'idleJitter' | 'softBrake' | 'slowStart' | 'bearingHum' }
+  clientName = '',
+  mentorSprites = null,
+  mentorLevel = 'guided', // 'guided' | 'normal' | 'expert'
+  hasAckermannPerk = false,
+  parkingStars = {},
+  curveStars = {},
+  onUpdateParkingStar,
+  onUpdateCurveStar,
+  onComplete,
+  onBack,
+}) {
+  const isPractice = phase === 'practice';
+  const isReception = phase === 'reception';
+  const isDelivery = phase === 'delivery';
+
+  const [mode, setMode] = useState(initialMode); // 'parking' | 'curves'
+  const [practiceIdx, setPracticeIdx] = useState(() => {
+    const found = PARKING_CHALLENGES.findIndex((c) => c.id === challengeId);
+    return found >= 0 ? found : 0;
+  });
+  const [curveIdx, setCurveIdx] = useState(0);
+  const [selectedVehicleId, setSelectedVehicleId] = useState(initialVehicleId);
+
+  const [steerUiMode, setSteerUiMode] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth < 760 ? 'arrows' : 'wheel',
+  );
+  const [camFollow, setCamFollow] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 760 : false));
+  const [showGuides, setShowGuides] = useState(mentorLevel !== 'expert');
+  const [showIdealLine, setShowIdealLine] = useState(mentorLevel === 'guided' || hasAckermannPerk);
+  const [mentorAskOpen, setMentorAskOpen] = useState(mentorLevel !== 'expert');
+
+  const [gearUI, setGearUI] = useState('R');
+  const [steerDegUI, setSteerDegUI] = useState(0);
+  const [pedalVisual, setPedalVisual] = useState({ gas: false, brake: false });
+  const [symptomLogged, setSymptomLogged] = useState(false);
+
+  const activeChallenge = useMemo(() => {
+    if (!isPractice) {
+      return PARKING_CHALLENGES.find((c) => c.id === challengeId) || PARKING_CHALLENGES[0];
+    }
+    return PARKING_CHALLENGES[practiceIdx] || PARKING_CHALLENGES[0];
+  }, [isPractice, challengeId, practiceIdx]);
+
+  const activeVehicle = useMemo(() => {
+    const targetId = isPractice ? selectedVehicleId : initialVehicleId;
+    return PARKING_VEHICLES.find((v) => v.id === targetId) || PARKING_VEHICLES[0];
+  }, [isPractice, selectedVehicleId, initialVehicleId]);
+
+  const track = CORNERING_TRACKS[curveIdx] || CORNERING_TRACKS[0];
+
+  const masteredStars = parkingStars[activeChallenge.id] || 0;
+  const canFastDeliver = isDelivery && (masteredStars >= 3 || hasAckermannPerk);
+
+  const [hud, setHud] = useState({
+    speedKmh: 0,
+    minDistCm: 150,
+    bumps: 0,
+    shifts: 0,
+    insideCount: 0,
+    angleErrDeg: 0,
+    gripPct: 100,
+    understeer: false,
+    offRoad: false,
+    apexDone: 0,
+    apexTotal: 1,
+    elapsed: 0,
+    coach: '',
+    mentorMood: 'idle',
+    won: null,
+  });
+
+  const stageRef = useRef(null);
+  const canvasRef = useRef(null);
+  const wheelRef = useRef(null);
+  const wheelDragRef = useRef({ active: false, pointerId: null, lastAngle: 0 });
+  const skidMarksRef = useRef([]);
+
+  const obstaclePolys = useMemo(
+    () =>
+      activeChallenge.obstacles.map((o) => ({
+        ...o,
+        poly: getRectCorners(o.cx, o.cy, o.w, o.h, o.angle),
+      })),
+    [activeChallenge],
+  );
+
+  const idealTraj = useMemo(
+    () => computeIdealTrajectory(activeChallenge, activeVehicle),
+    [activeChallenge, activeVehicle],
+  );
+
+  const simRef = useRef({
+    rx: 0,
+    ry: 0,
+    theta: 0,
+    v: 0,
+    steerDeg: 0,
+    gear: 'R',
+    bumps: 0,
+    shifts: 0,
+    lastHit: null,
+    hitFlash: 0,
+    hitCooldown: 0,
+    settleTime: 0,
+    won: null,
+    lastBeepAt: 0,
+    camX: 11,
+    camY: 7,
+    elapsed: 0,
+    startedDriving: false,
+    offRoadSec: 0,
+    idealErrSum: 0,
+    idealSamples: 0,
+    apexHits: {},
+    maxProgress: 0,
+    understeer: false,
+    gripPct: 100,
+    offRoad: false,
+    crankDelay: 0,
+  });
+
+  const inputRef = useRef({
+    fwdKey: false,
+    revKey: false,
+    leftKey: false,
+    rightKey: false,
+    brakeKey: false,
+    gasBtn: false,
+    brakeBtn: false,
+    steerLeftBtn: false,
+    steerRightBtn: false,
+  });
+
+  const activeMod = isReception && symptomFeel?.mod ? symptomFeel.mod : null;
+
+  const resetRun = useCallback(() => {
+    skidMarksRef.current = [];
+    if (mode === 'parking') {
+      const startAxle = bodyCenterToRearAxle(
+        activeChallenge.start.cx,
+        activeChallenge.start.cy,
+        activeChallenge.start.theta,
+        activeVehicle,
+      );
+      const initialGear =
+        activeChallenge.id === 'paralelo' || activeChallenge.id === 'bateria-reversa' ? 'R' : '1';
+      simRef.current = {
+        rx: startAxle.rx,
+        ry: startAxle.ry,
+        theta: activeChallenge.start.theta,
+        v: 0,
+        steerDeg: 0,
+        gear: initialGear,
+        bumps: 0,
+        shifts: 0,
+        lastHit: null,
+        hitFlash: 0,
+        hitCooldown: 0,
+        settleTime: 0,
+        won: null,
+        lastBeepAt: 0,
+        camX: activeChallenge.start.cx,
+        camY: activeChallenge.start.cy,
+        elapsed: 0,
+        startedDriving: false,
+        offRoadSec: 0,
+        idealErrSum: 0,
+        idealSamples: 0,
+        apexHits: {},
+        maxProgress: 0,
+        understeer: false,
+        gripPct: 100,
+        offRoad: false,
+        crankDelay: activeMod === 'slowStart' ? 0.85 : 0,
+      };
+      setGearUI(initialGear);
+      setSteerDegUI(0);
+      setHud({
+        speedKmh: 0,
+        minDistCm: 150,
+        bumps: 0,
+        shifts: 0,
+        insideCount: 0,
+        angleErrDeg: 0,
+        gripPct: 100,
+        understeer: false,
+        offRoad: false,
+        apexDone: 0,
+        apexTotal: 0,
+        elapsed: 0,
+        coach: isDelivery
+          ? slotInfo?.deliveryContext || slotInfo?.mentorLiveTips?.entry || activeChallenge.hint
+          : slotInfo?.mentorLiveTips?.entry || activeChallenge.hint,
+        mentorMood: 'point',
+        won: null,
+      });
+    } else {
+      const startAxle = bodyCenterToRearAxle(track.start.cx, track.start.cy, track.start.theta, activeVehicle);
+      simRef.current = {
+        rx: startAxle.rx,
+        ry: startAxle.ry,
+        theta: track.start.theta,
+        v: 0,
+        steerDeg: 0,
+        gear: '1',
+        bumps: 0,
+        shifts: 0,
+        lastHit: null,
+        hitFlash: 0,
+        hitCooldown: 0,
+        settleTime: 0,
+        won: null,
+        lastBeepAt: 0,
+        camX: track.start.cx,
+        camY: track.start.cy,
+        elapsed: 0,
+        startedDriving: false,
+        offRoadSec: 0,
+        idealErrSum: 0,
+        idealSamples: 0,
+        apexHits: {},
+        maxProgress: 0,
+        understeer: false,
+        gripPct: 100,
+        offRoad: false,
+        crankDelay: 0,
+      };
+      setGearUI('1');
+      setSteerDegUI(0);
+      setHud({
+        speedKmh: 0,
+        minDistCm: 250,
+        bumps: 0,
+        shifts: 0,
+        insideCount: 0,
+        angleErrDeg: 0,
+        gripPct: 100,
+        understeer: false,
+        offRoad: false,
+        apexDone: 0,
+        apexTotal: track.apexes.length,
+        elapsed: 0,
+        coach: track.hint,
+        mentorMood: 'point',
+        won: null,
+      });
+    }
+  }, [mode, activeChallenge, track, activeVehicle, activeMod, slotInfo]);
+
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
+
+  useEffect(() => {
+    resetRun();
+    return () => {
+      workshopAudio.silenceEngine();
+    };
+  }, [resetRun]);
+
+  const setGear = useCallback((nextGear) => {
+    const s = simRef.current;
+    if (s.gear !== nextGear) {
+      if ((s.gear === '1' && nextGear === 'R') || (s.gear === 'R' && nextGear === '1')) {
+        s.shifts += 1;
+      }
+      if ((nextGear === 'R' && s.v > 0.3) || (nextGear === '1' && s.v < -0.3)) {
+        s.v *= 0.2;
+      }
+      s.gear = nextGear;
+      setGearUI(nextGear);
+      workshopAudio.playToolSfx('ratchet');
+    }
+  }, []);
+
+  const setSteerImmediate = useCallback(
+    (deg) => {
+      const clamped = Math.max(-activeVehicle.maxSteerDeg, Math.min(activeVehicle.maxSteerDeg, deg));
+      simRef.current.steerDeg = clamped;
+      setSteerDegUI(clamped);
+    },
+    [activeVehicle.maxSteerDeg],
+  );
+
+  // Keyboard controls
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.target?.tagName === 'SELECT' || e.target?.tagName === 'INPUT') return;
+      const k = e.key.toLowerCase();
+      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'w', 'a', 's', 'd'].includes(k)) {
+        e.preventDefault();
+      }
+      if (k === 'arrowup' || k === 'w') inputRef.current.fwdKey = true;
+      if (k === 'arrowdown' || k === 's') inputRef.current.revKey = true;
+      if (k === 'arrowleft' || k === 'a') inputRef.current.leftKey = true;
+      if (k === 'arrowright' || k === 'd') inputRef.current.rightKey = true;
+      if (k === ' ') inputRef.current.brakeKey = true;
+      if (k === 'r') setGear('R');
+      if (k === '1') setGear('1');
+      if (k === 'c') setSteerImmediate(0);
+      if (k === 'x') resetRun();
+    };
+    const onKeyUp = (e) => {
+      const k = e.key.toLowerCase();
+      if (k === 'arrowup' || k === 'w') inputRef.current.fwdKey = false;
+      if (k === 'arrowdown' || k === 's') inputRef.current.revKey = false;
+      if (k === 'arrowleft' || k === 'a') inputRef.current.leftKey = false;
+      if (k === 'arrowright' || k === 'd') inputRef.current.rightKey = false;
+      if (k === ' ') inputRef.current.brakeKey = false;
+    };
+    const onBlur = () => {
+      inputRef.current = {
+        fwdKey: false,
+        revKey: false,
+        leftKey: false,
+        rightKey: false,
+        brakeKey: false,
+        gasBtn: false,
+        brakeBtn: false,
+        steerLeftBtn: false,
+        steerRightBtn: false,
+      };
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [resetRun, setGear, setSteerImmediate]);
+
+  const handleWheelPointerDown = (e) => {
+    e.preventDefault();
+    const el = wheelRef.current;
+    if (!el) return;
+    el.setPointerCapture?.(e.pointerId);
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    wheelDragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      lastAngle: Math.atan2(e.clientY - cy, e.clientX - cx),
+    };
+  };
+
+  const handleWheelPointerMove = (e) => {
+    const drag = wheelDragRef.current;
+    if (!drag.active || drag.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    const el = wheelRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const ang = Math.atan2(e.clientY - cy, e.clientX - cx);
+    let delta = ang - drag.lastAngle;
+    if (delta > Math.PI) delta -= Math.PI * 2;
+    if (delta < -Math.PI) delta += Math.PI * 2;
+    drag.lastAngle = ang;
+
+    const wheelDegDelta = (delta * 180) / Math.PI;
+    const frontDelta = wheelDegDelta / 8.5;
+    setSteerImmediate(simRef.current.steerDeg + frontDelta);
+  };
+
+  const handleWheelPointerUp = (e) => {
+    if (wheelDragRef.current.pointerId === e.pointerId) {
+      wheelDragRef.current.active = false;
+      wheelDragRef.current.pointerId = null;
+    }
+  };
+
+  const pedalHoldProps = (field, visualKey) => ({
+    onPointerDown: (e) => {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      inputRef.current[field] = true;
+      if (visualKey) setPedalVisual((p) => ({ ...p, [visualKey]: true }));
+    },
+    onPointerUp: (e) => {
+      e.preventDefault();
+      inputRef.current[field] = false;
+      if (visualKey) setPedalVisual((p) => ({ ...p, [visualKey]: false }));
+    },
+    onPointerCancel: () => {
+      inputRef.current[field] = false;
+      if (visualKey) setPedalVisual((p) => ({ ...p, [visualKey]: false }));
+    },
+  });
+
+  // Main physics + full-bleed Canvas render loop
+  useEffect(() => {
+    let rafId = 0;
+    let last = performance.now();
+    let hudTimer = 0;
+
+    const tick = (now) => {
+      const dt = Math.max(0, Math.min(0.045, (now - last) / 1000));
+      last = now;
+
+      const s = simRef.current;
+      const inp = inputRef.current;
+      const isParking = mode === 'parking';
+
+      // Steering
+      const steerRate = isParking ? 74 : 58;
+      const steerDir =
+        (inp.rightKey || inp.steerRightBtn ? 1 : 0) - (inp.leftKey || inp.steerLeftBtn ? 1 : 0);
+
+      if (steerDir !== 0 && !s.won) {
+        const maxSteerNow = isParking
+          ? activeVehicle.maxSteerDeg
+          : Math.max(14, activeVehicle.maxSteerDeg - Math.abs(s.v) * 0.85);
+        s.steerDeg = Math.max(-maxSteerNow, Math.min(maxSteerNow, s.steerDeg + steerDir * steerRate * dt));
+      } else if (!wheelDragRef.current.active && !s.won) {
+        if (!isParking && Math.abs(s.v) > 0.6) {
+          const recenter = (42 + Math.abs(s.v) * 4.5) * dt;
+          if (Math.abs(s.steerDeg) <= recenter) s.steerDeg = 0;
+          else s.steerDeg -= Math.sign(s.steerDeg) * recenter;
+        } else if (isParking && Math.abs(s.v) > 1.7) {
+          const recenter = 12 * dt;
+          if (Math.abs(s.steerDeg) <= recenter) s.steerDeg = 0;
+          else s.steerDeg -= Math.sign(s.steerDeg) * recenter;
+        }
+      }
+
+      // Real mechanical fault feel during Reception!
+      const maxFwd = isParking ? 3.8 : 19.5;
+      const maxRev = isParking ? 2.5 : 4.2;
+      const jitterWave = activeMod === 'idleJitter' ? 1 + 0.24 * Math.sin(now / 115) : 1;
+      const accel = (isParking ? 2.7 : 4.1) * jitterWave;
+      const brakeDecel =
+        activeMod === 'softBrake' ? (isParking ? 3.8 : 5.8) : isParking ? 6.6 : 9.2;
+      const rollingDrag = isParking ? 1.75 : s.offRoad ? 3.4 : 1.15;
+
+      let braking = inp.brakeKey || inp.brakeBtn;
+      let throttleNorm = 0;
+      let ax = 0;
+
+      const wantsThrottle = inp.fwdKey || inp.revKey || inp.gasBtn;
+      if (wantsThrottle && s.crankDelay > 0) {
+        s.crankDelay = Math.max(0, s.crankDelay - dt);
+        throttleNorm = 0.25;
+        if (!symptomLogged && symptomFeel?.text) setSymptomLogged(true);
+      } else if (!s.won) {
+        if (inp.fwdKey) {
+          if (s.v < -0.1) {
+            braking = true;
+          } else {
+            if (s.gear !== '1') {
+              if (s.gear === 'R') s.shifts += 1;
+              s.gear = '1';
+              setGearUI('1');
+            }
+            const nextV = Math.min(maxFwd, s.v + accel * dt);
+            ax = (nextV - s.v) / Math.max(dt, 0.001);
+            s.v = nextV;
+            throttleNorm = 0.7;
+          }
+        } else if (inp.revKey) {
+          if (s.v > 0.1) {
+            braking = true;
+          } else {
+            if (s.gear !== 'R') {
+              if (s.gear === '1') s.shifts += 1;
+              s.gear = 'R';
+              setGearUI('R');
+            }
+            const nextV = Math.max(-maxRev, s.v - accel * 0.85 * dt);
+            ax = (nextV - s.v) / Math.max(dt, 0.001);
+            s.v = nextV;
+            throttleNorm = 0.55;
+          }
+        } else if (inp.gasBtn) {
+          if (s.gear === '1') {
+            const nextV = Math.min(maxFwd, s.v + accel * dt);
+            ax = (nextV - s.v) / Math.max(dt, 0.001);
+            s.v = nextV;
+            throttleNorm = 0.7;
+          } else if (s.gear === 'R') {
+            const nextV = Math.max(-maxRev, s.v - accel * 0.85 * dt);
+            ax = (nextV - s.v) / Math.max(dt, 0.001);
+            s.v = nextV;
+            throttleNorm = 0.55;
+          }
+        }
+
+        if (braking) {
+          const dec = brakeDecel * dt;
+          const prevV = s.v;
+          if (Math.abs(s.v) <= dec) s.v = 0;
+          else s.v -= Math.sign(s.v) * dec;
+          ax = (s.v - prevV) / Math.max(dt, 0.001);
+          if (activeMod === 'softBrake' && !symptomLogged && symptomFeel?.text) {
+            setSymptomLogged(true);
+          }
+        } else if (throttleNorm === 0) {
+          const dec = rollingDrag * dt;
+          if (Math.abs(s.v) <= dec) s.v = 0;
+          else s.v -= Math.sign(s.v) * dec;
+        }
+      } else {
+        s.v *= 0.88;
+        if (Math.abs(s.v) < 0.05) s.v = 0;
+      }
+
+      if (Math.abs(s.v) > 0.25 && !s.startedDriving) {
+        s.startedDriving = true;
+        if (!symptomLogged && symptomFeel?.text) {
+          setSymptomLogged(true);
+        }
+      }
+      if (s.startedDriving && !s.won) s.elapsed += dt;
+      if (s.hitFlash > 0) s.hitFlash = Math.max(0, s.hitFlash - dt * 1.6);
+      if (s.hitCooldown > 0) s.hitCooldown = Math.max(0, s.hitCooldown - dt);
+
+      let minDist = 4.0;
+      let evalRes = null;
+      let coachMsg = '';
+      let mentorMood = 'idle';
+      let tireScrub = 0;
+
+      if (isParking) {
+        if (Math.abs(s.v) > 0.002 && !s.won) {
+          const subSteps = 3;
+          const subDt = dt / subSteps;
+          const steerRad = (s.steerDeg * Math.PI) / 180;
+          for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
+            const nextRx = s.rx + s.v * Math.cos(s.theta) * subDt;
+            const nextRy = s.ry + s.v * Math.sin(s.theta) * subDt;
+            const nextTheta = s.theta + (s.v / activeVehicle.wheelbase) * Math.tan(steerRad) * subDt;
+            const nextCorners = getCarCorners(nextRx, nextRy, nextTheta, activeVehicle, false);
+
+            let collidedObs = null;
+            let hitCorner = null;
+            for (let c = 0; c < nextCorners.length; c++) {
+              const pt = nextCorners[c];
+              if (
+                pt.x < 0.05 ||
+                pt.x > activeChallenge.worldW - 0.05 ||
+                pt.y < 0.05 ||
+                pt.y > activeChallenge.worldH - 0.05
+              ) {
+                collidedObs = { label: 'Muro del patio' };
+                hitCorner = pt;
+                break;
+              }
+            }
+            if (!collidedObs) {
+              for (let i = 0; i < obstaclePolys.length; i++) {
+                if (polysIntersect(nextCorners, obstaclePolys[i].poly)) {
+                  collidedObs = obstaclePolys[i];
+                  let bestD = Infinity;
+                  for (let c = 0; c < nextCorners.length; c++) {
+                    const d = minDistancePolys([nextCorners[c]], obstaclePolys[i].poly);
+                    if (d < bestD) {
+                      bestD = d;
+                      hitCorner = nextCorners[c];
+                    }
+                  }
+                  break;
+                }
+              }
+            }
+
+            if (collidedObs) {
+              s.v = 0;
+              if (s.hitCooldown <= 0) {
+                s.bumps += 1;
+                s.hitCooldown = 0.7;
+                s.hitFlash = 1.0;
+                s.lastHit = {
+                  obstacle: collidedObs.label,
+                  corner: hitCorner?.tag || 'CARROCERÍA',
+                  x: hitCorner?.x ?? s.rx,
+                  y: hitCorner?.y ?? s.ry,
+                };
+                workshopAudio.playParkBeep(true);
+              }
+              break;
+            } else {
+              s.rx = nextRx;
+              s.ry = nextRy;
+              s.theta = nextTheta;
+            }
+          }
+        }
+
+        const carPoly = getCarCorners(s.rx, s.ry, s.theta, activeVehicle, false);
+        for (let i = 0; i < obstaclePolys.length; i++) {
+          const d = minDistancePolys(carPoly, obstaclePolys[i].poly);
+          if (d < minDist) minDist = d;
+        }
+        if (!s.won && Math.abs(s.v) > 0.05 && minDist < 0.85) {
+          const intervalMs = minDist < 0.28 ? 185 : minDist < 0.55 ? 340 : 600;
+          if (now - s.lastBeepAt > intervalMs) {
+            s.lastBeepAt = now;
+            workshopAudio.playParkBeep(minDist < 0.28);
+          }
+        }
+
+        evalRes = evaluateParking(s.rx, s.ry, s.theta, activeVehicle, activeChallenge);
+        if (evalRes.readyToWin && Math.abs(s.v) < 0.14 && !s.won) {
+          s.settleTime += dt;
+          if (s.settleTime >= 0.32) {
+            const stars =
+              s.bumps === 0 && evalRes.angleErrDeg <= 4.8 && evalRes.lateralErrCm <= 20
+                ? 3
+                : s.bumps <= 1
+                  ? 2
+                  : 1;
+            s.won = {
+              type: 'parking',
+              stars,
+              bumps: s.bumps,
+              shifts: s.shifts,
+              latCm: evalRes.lateralErrCm,
+              angDeg: Number(evalRes.angleErrDeg.toFixed(1)),
+              elapsed: Number(s.elapsed.toFixed(1)),
+            };
+            onUpdateParkingStar?.(activeChallenge.id, stars);
+            workshopAudio.silenceEngine();
+            workshopAudio.playCashRegister();
+          }
+        } else if (!evalRes.readyToWin) {
+          s.settleTime = 0;
+        }
+
+        // Dynamic live Mentor Kenji real-world coaching!
+        const tips = slotInfo?.mentorLiveTips || {};
+        if (s.won) {
+          mentorMood = 'proud';
+          coachMsg =
+            s.bumps === 0
+              ? '¡Impecable, cero roces! Así se cuida el auto de un cliente en este taller.'
+              : 'Listo en el cajón. Recuerda girar el volante en seco antes de soltar el freno para evitar roces.';
+        } else if (s.hitFlash > 0.2 && s.lastHit) {
+          mentorMood = 'warn';
+          coachMsg = `¡Ojo! Rozaste (${s.lastHit.corner}) contra ${s.lastHit.obstacle}. Cambia de marcha (${s.gear === 'R' ? '1ª' : 'R'}), invierte el volante y abre ángulo.`;
+        } else if (minDist < 0.32) {
+          mentorMood = 'warn';
+          coachMsg =
+            tips.frontSweep ||
+            `¡Estás a ${Math.round(minDist * 100)} cm! Frena suave: vigila el barrido de la trompa mientras pivota el eje trasero.`;
+        } else if (evalRes.readyToWin) {
+          mentorMood = 'proud';
+          coachMsg = '¡Ahí quedó clavado! Pisa FRENO a 0 km/h para asegurar el freno de mano.';
+        } else if (evalRes.wrongDirection) {
+          mentorMood = 'warn';
+          coachMsg = 'Entraste invertido respecto a la flecha del box. Usa una maniobra en K para invertir la orientación.';
+        } else if (evalRes.allInside) {
+          mentorMood = 'point';
+          coachMsg = `${tips.exit || 'Ya metiste las 4 esquinas.'} (Ángulo actual ${evalRes.angleErrDeg.toFixed(1)}° → ≤ ${activeChallenge.target.angleTolDeg}°).`;
+        } else if (evalRes.insideCount >= 2) {
+          mentorMood = 'point';
+          coachMsg =
+            tips.rearPivot ||
+            '¡Bien! El eje trasero ya está entrando como pivote: ahora ve quitando giro para que la trompa no barra al vecino.';
+        } else if (s.startedDriving && (evalRes.insideCount === 1 || Math.abs(s.steerDeg) >= 20)) {
+          mentorMood = 'point';
+          coachMsg = tips.mirrors || tips.entry || activeChallenge.hint;
+        } else {
+          mentorMood = 'idle';
+          coachMsg = isDelivery ? slotInfo?.deliveryContext || tips.entry || activeChallenge.hint : tips.entry || activeChallenge.hint;
+        }
+      } else {
+        // Touge Curves Mode (Friction Circle + FWD/RWD dynamics)
+        const { cx: prevCx, cy: prevCy } = rearAxleToBodyCenter(s.rx, s.ry, s.theta, activeVehicle);
+        const preEval = evaluateTrackPosition(prevCx, prevCy, track);
+        const mu = preEval.offRoad ? 0.45 : 0.92;
+        const maxLatAccel = mu * 9.81;
+
+        const steerRad = (s.steerDeg * Math.PI) / 180;
+        const desiredYawRate = (s.v / activeVehicle.wheelbase) * Math.tan(steerRad);
+        const desiredAy = Math.abs(s.v * desiredYawRate);
+        const combinedA = Math.hypot(ax * 0.7, desiredAy);
+        const gripRatio = combinedA / Math.max(1, maxLatAccel);
+
+        let actualYawRate = desiredYawRate;
+        if (gripRatio > 1.0 && Math.abs(s.v) > 3.5) {
+          const availLat = Math.sqrt(
+            Math.max(0.25, maxLatAccel * maxLatAccel - Math.min(maxLatAccel * 0.85, Math.abs(ax) * 0.65) ** 2),
+          );
+          const maxYaw = availLat / Math.max(1.5, Math.abs(s.v));
+          actualYawRate = Math.sign(desiredYawRate) * Math.min(Math.abs(desiredYawRate), maxYaw * 0.92);
+          s.understeer = true;
+          tireScrub = Math.min(1, (gripRatio - 0.95) * 1.4);
+        } else {
+          s.understeer = false;
+        }
+
+        s.gripPct = Math.max(8, Math.min(100, Math.round(100 - gripRatio * 75)));
+
+        if (Math.abs(s.v) > 0.01 && !s.won) {
+          const nextRx = s.rx + s.v * Math.cos(s.theta) * dt;
+          const nextRy = s.ry + s.v * Math.sin(s.theta) * dt;
+          const nextTheta = s.theta + actualYawRate * dt;
+          if (nextRx > 1.5 && nextRx < track.worldW - 1.5 && nextRy > 1.5 && nextRy < track.worldH - 1.5) {
+            s.rx = nextRx;
+            s.ry = nextRy;
+            s.theta = nextTheta;
+          } else {
+            s.v *= 0.4;
+          }
+
+          if (s.understeer && Math.abs(s.v) > 4) {
+            const cos = Math.cos(s.theta);
+            const sin = Math.sin(s.theta);
+            const fx = s.rx + activeVehicle.wheelbase * cos;
+            const fy = s.ry + activeVehicle.wheelbase * sin;
+            const ht = activeVehicle.track / 2;
+            skidMarksRef.current.push(
+              { x: fx - (-ht) * sin, y: fy + (-ht) * cos },
+              { x: fx - ht * sin, y: fy + ht * cos },
+            );
+            if (skidMarksRef.current.length > 260) skidMarksRef.current.splice(0, 2);
+          }
+        }
+
+        const { cx, cy } = rearAxleToBodyCenter(s.rx, s.ry, s.theta, activeVehicle);
+        const trackEval = evaluateTrackPosition(cx, cy, track);
+        s.offRoad = trackEval.offRoad;
+        if (s.startedDriving && !s.won) {
+          if (trackEval.offRoad) s.offRoadSec += dt;
+          s.idealErrSum += trackEval.idealErrM;
+          s.idealSamples += 1;
+          if (trackEval.progress > s.maxProgress) s.maxProgress = trackEval.progress;
+        }
+
+        for (let i = 0; i < track.apexes.length; i++) {
+          const ap = track.apexes[i];
+          if (!s.apexHits[ap.id] && Math.hypot(cx - ap.x, cy - ap.y) <= ap.radius + 0.65) {
+            s.apexHits[ap.id] = true;
+            workshopAudio.playToolSfx('torque');
+          }
+        }
+
+        const distFinish = Math.hypot(cx - track.finish.x, cy - track.finish.y);
+        if (!s.won && s.maxProgress > 0.72 && (trackEval.progress >= 0.94 || distFinish < track.finish.halfW * 0.9)) {
+          const apexCount = Object.keys(s.apexHits).length;
+          const avgErr = s.idealSamples > 0 ? s.idealErrSum / s.idealSamples : 2.0;
+          const allApex = apexCount === track.apexes.length;
+          const stars = allApex && s.offRoadSec < 0.35 && avgErr < 1.9 ? 3 : s.offRoadSec < 1.5 ? 2 : 1;
+          s.won = {
+            type: 'curves',
+            stars,
+            apexDone: apexCount,
+            apexTotal: track.apexes.length,
+            offRoadSec: Number(s.offRoadSec.toFixed(1)),
+            avgErrM: Number(avgErr.toFixed(2)),
+            exitKmh: Math.round(Math.abs(s.v) * 3.6),
+            elapsed: Number(s.elapsed.toFixed(1)),
+          };
+          onUpdateCurveStar?.(track.id, stars);
+          workshopAudio.silenceEngine();
+          workshopAudio.playCashRegister();
+        }
+
+        if (s.understeer) {
+          mentorMood = 'warn';
+          coachMsg = '¡Subviraje! No derrames el vaso de agua: suelta gas suave para devolver carga a las ruedas delanteras.';
+        } else if (s.offRoad) {
+          mentorMood = 'warn';
+          coachMsg = 'Saliste al pasto: baja velocidad sin volantazos bruscos y retoma el asfalto.';
+        } else if (trackEval.progress >= track.brakeZone.uStart && trackEval.progress <= track.brakeZone.uEnd) {
+          mentorMood = 'point';
+          coachMsg = 'Zona roja: frena en línea RECTA antes de doblar para cargar el neumático delantero.';
+        } else if (Object.keys(s.apexHits).length < track.apexes.length) {
+          mentorMood = 'point';
+          coachMsg = 'Apunta limpio al ápice interior con volante progresivo.';
+        } else {
+          mentorMood = 'proud';
+          coachMsg = '¡Ápice perfecto! Abre dirección y acelera progresivo hasta la meta.';
+        }
+      }
+
+      const { cx: carCx, cy: carCy } = rearAxleToBodyCenter(s.rx, s.ry, s.theta, activeVehicle);
+      const lookAhead = isParking
+        ? 0.7 * Math.sign(s.v || (s.gear === 'R' ? -1 : 1))
+        : Math.min(5.5, Math.abs(s.v) * 0.35);
+      const targetCamX = carCx + Math.cos(s.theta) * lookAhead;
+      const targetCamY = carCy + Math.sin(s.theta) * lookAhead;
+      const camLerp = 1 - Math.exp(-7 * dt);
+      s.camX += (targetCamX - s.camX) * camLerp;
+      s.camY += (targetCamY - s.camY) * camLerp;
+
+      // Engine audio with mechanical symptom modulation
+      if (!s.won) {
+        const faultEffect =
+          s.crankDelay > 0
+            ? 'slow-crank'
+            : activeMod === 'idleJitter'
+              ? 'rough-idle'
+              : activeMod === 'bearingHum'
+                ? 'bearing-hum'
+                : 'normal';
+        const rpm = isParking
+          ? 780 + Math.abs(s.v) * 440 + throttleNorm * 420
+          : 1200 + (Math.abs(s.v) / 19.5) * 4400 + throttleNorm * 650;
+        workshopAudio.updateEngine({
+          rpm,
+          throttle: throttleNorm * 0.55,
+          ignitionState: s.crankDelay > 0 ? 'CRANK' : 'RUN',
+          faultEffect,
+          tireScrub,
+          lateralLoad: Math.abs(s.steerDeg) / activeVehicle.maxSteerDeg,
+        });
+      }
+
+      renderStageCanvas({
+        canvas: canvasRef.current,
+        stageEl: stageRef.current,
+        mode,
+        challenge: activeChallenge,
+        track,
+        vehicle: activeVehicle,
+        sim: s,
+        braking,
+        obstaclePolys,
+        idealTraj,
+        evalRes,
+        minDist,
+        camFollow,
+        showGuides,
+        showIdealLine,
+        hasAckermannPerk,
+        skidMarks: skidMarksRef.current,
+        now,
+      });
+
+      hudTimer += dt;
+      if (hudTimer >= 0.07) {
+        hudTimer = 0;
+        setSteerDegUI(Number(s.steerDeg.toFixed(1)));
+        setHud({
+          speedKmh: Math.round(Math.abs(s.v) * 3.6),
+          minDistCm: Math.round(minDist * 100),
+          bumps: s.bumps,
+          shifts: s.shifts,
+          insideCount: evalRes?.insideCount ?? 0,
+          angleErrDeg: evalRes ? Number(evalRes.angleErrDeg.toFixed(1)) : 0,
+          gripPct: s.gripPct,
+          understeer: s.understeer,
+          offRoad: s.offRoad,
+          apexDone: Object.keys(s.apexHits).length,
+          apexTotal: isParking ? 0 : track.apexes.length,
+          elapsed: Number(s.elapsed.toFixed(1)),
+          coach: coachMsg,
+          mentorMood,
+          won: s.won,
+        });
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    mode,
+    activeChallenge,
+    track,
+    activeVehicle,
+    obstaclePolys,
+    idealTraj,
+    camFollow,
+    showGuides,
+    showIdealLine,
+    hasAckermannPerk,
+    activeMod,
+    slotInfo,
+    symptomFeel,
+    symptomLogged,
+    onUpdateParkingStar,
+    onUpdateCurveStar,
+  ]);
+
+  const steeringWheelDeg = Math.round(steerDegUI * activeVehicle.steerRatio);
+  const proximityColor = hud.minDistCm < 28 ? '#FF5A45' : hud.minDistCm < 65 ? '#F2B824' : '#5AC48D';
+  const mentorAvatar =
+    mentorSprites?.[hud.mentorMood] || mentorSprites?.idle || '/media/volvo-perfil.jpg';
+
+  const handleFinishShiftManeuver = (fastAssisted = false, mentorRescue = false) => {
+    workshopAudio.silenceEngine();
+    const stars = fastAssisted ? 3 : mentorRescue ? 1 : hud.won?.stars || 2;
+    const bumps = fastAssisted ? 0 : mentorRescue ? hud.bumps : hud.won?.bumps || 0;
+    const tipBonus = !fastAssisted && !mentorRescue && stars === 3 && isDelivery ? 30 : stars >= 2 && !mentorRescue ? 15 : 0;
+    onComplete?.({
+      stars,
+      bumps,
+      shifts: hud.won?.shifts ?? hud.shifts,
+      elapsed: hud.won?.elapsed ?? hud.elapsed,
+      tipBonus,
+      fastAssisted,
+      mentorRescue,
+      symptomNoticed: Boolean(isReception && symptomFeel?.text),
+      symptomNote: isReception ? symptomFeel?.text : null,
+    });
+  };
+
+  return (
+    <div className="ws-parking-stage-root">
+      {/* TOP BAR */}
+      <header className="ws-parking-topbar">
+        <div className="ws-parking-topbar-left">
+          {onBack && (
+            <button type="button" className="anime-btn-ghost" onClick={onBack}>
+              <ArrowLeft size={15} /> {isPractice ? 'Volver al Taller' : 'Mostrador'}
+            </button>
+          )}
+
+          <div className="ws-phase-pill-wrap">
+            <span className={`ws-phase-tag phase-${phase}`}>
+              {isReception
+                ? '1 · RECEPCIÓN EN PATIO'
+                : isDelivery
+                  ? '4 · ENTREGA AL CLIENTE'
+                  : 'ACADEMIA PRÁCTICA · 1:1'}
+            </span>
+            <strong className="ws-slot-title">
+              {slotInfo?.slotName || activeChallenge.title}
+              {clientName ? ` · ${clientName}` : ''}
+            </strong>
+          </div>
+
+          {isPractice && (
+            <div className="game-mode-switch">
+              <button
+                type="button"
+                className={mode === 'parking' ? 'active' : ''}
+                onClick={() => setMode('parking')}
+              >
+                <Car size={13} /> Boxes ({PARKING_CHALLENGES.length})
+              </button>
+              <button
+                type="button"
+                className={mode === 'curves' ? 'active' : ''}
+                onClick={() => setMode('curves')}
+              >
+                <Flag size={13} /> Touge (3)
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* PRACTICE LEVEL SELECTOR OR FAST DELIVERY BUTTON */}
+        <div className="ws-parking-topbar-center">
+          {isPractice ? (
+            <div className="game-level-strip">
+              {mode === 'parking'
+                ? PARKING_CHALLENGES.map((ch, idx) => (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      className={`game-lvl-pill ${idx === practiceIdx ? 'active' : ''} ${parkingStars[ch.id] ? 'done' : ''}`}
+                      onClick={() => setPracticeIdx(idx)}
+                    >
+                      <span>{ch.number}</span> {ch.shortTitle}
+                      {parkingStars[ch.id] ? <em>{'★'.repeat(parkingStars[ch.id])}</em> : null}
+                    </button>
+                  ))
+                : CORNERING_TRACKS.map((tr, idx) => (
+                    <button
+                      key={tr.id}
+                      type="button"
+                      className={`game-lvl-pill ${idx === curveIdx ? 'active' : ''} ${curveStars[tr.id] ? 'done' : ''}`}
+                      onClick={() => setCurveIdx(idx)}
+                    >
+                      <span>{tr.number}</span> {tr.shortTitle}
+                      {curveStars[tr.id] ? <em>{'★'.repeat(curveStars[tr.id])}</em> : null}
+                    </button>
+                  ))}
+            </div>
+          ) : (
+            <div className="ws-QuickActions-strip">
+              {isDelivery && !hud.won && (
+                <button
+                  type="button"
+                  className={canFastDeliver ? 'anime-btn-accent fast-deliver-btn' : 'anime-btn-ghost fast-deliver-btn'}
+                  onClick={() => handleFinishShiftManeuver(canFastDeliver, !canFastDeliver)}
+                  title={
+                    canFastDeliver
+                      ? 'Ya dominaste este box con 3★ o tienes certificación Ackermann'
+                      : 'Kenji entrega el vehículo directo (sin bono de propina) o condúcelo tú para ganar hasta +$30 y +3% Rep'
+                  }
+                >
+                  <FastForward size={14} />
+                  {canFastDeliver
+                    ? 'Entrega Rápida c/ Kenji (3★ Dominado)'
+                    : mode === 'curves'
+                      ? 'Saltar Tramo Touge (Sin propina)'
+                      : 'Entrega Directa c/ Kenji (Sin propina)'}
+                </button>
+              )}
+              {isReception && !hud.won && (hud.bumps >= 2 || mentorLevel === 'guided') && (
+                <button
+                  type="button"
+                  className="anime-btn-ghost rescue-btn"
+                  onClick={() => handleFinishShiftManeuver(false, true)}
+                  title="Kenji toma el volante para que no te trabes y avances al diagnóstico"
+                >
+                  <HelpCircle size={13} /> Que Kenji lo meta al box
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="ws-parking-topbar-right">
+          {isPractice && (
+            <select
+              className="game-car-select"
+              value={selectedVehicleId}
+              onChange={(e) => setSelectedVehicleId(e.target.value)}
+              aria-label="Seleccionar vehículo"
+            >
+              {PARKING_VEHICLES.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.shortName} ({v.length.toFixed(2)}m)
+                </option>
+              ))}
+            </select>
+          )}
+
+          {mode === 'parking' && (
+            <>
+              <button
+                type="button"
+                className={`game-icon-btn keep-label ${showIdealLine ? 'active' : ''}`}
+                onClick={() => setShowIdealLine((v) => !v)}
+                title="Mostrar u ocultar trazada Ackermann paso a paso"
+              >
+                <Route size={14} /> <span>Trazo</span>
+              </button>
+              <button
+                type="button"
+                className={`game-icon-btn ${camFollow ? 'active' : ''}`}
+                onClick={() => setCamFollow((c) => !c)}
+                title="Alternar Zoom de seguimiento o Mapa completo"
+              >
+                <Camera size={14} /> <span>{camFollow ? 'Zoom' : 'Mapa'}</span>
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            className={`game-icon-btn ${showGuides ? 'active' : ''}`}
+            onClick={() => setShowGuides((g) => !g)}
+            title="Arcos de trayectoria"
+          >
+            {showGuides ? <Eye size={14} /> : <EyeOff size={14} />}
+          </button>
+
+          <button type="button" className="game-icon-btn" onClick={resetRun} title="Reiniciar maniobra (X)">
+            <RotateCcw size={14} />
+          </button>
+        </div>
+      </header>
+
+      {/* CANVAS VIEWPORT */}
+      <div ref={stageRef} className="game-viewport">
+        <canvas ref={canvasRef} className="game-canvas" />
+
+        {/* LIVE MENTOR KENJI ANIME COACHING CARD + TELEMETRY */}
+        <div className="game-hud-top">
+          <div className={`kenji-parking-card mood-${hud.mentorMood} ${mentorAskOpen ? 'open' : 'collapsed'}`}>
+            <button
+              type="button"
+              className="kenji-avatar-btn"
+              onClick={() => {
+                setMentorAskOpen((v) => !v);
+                workshopAudio.playVoiceBlip('mentor');
+              }}
+              title="Toca para mostrar u ocultar consejos del Maestro Kenji"
+            >
+              <img src={mentorAvatar} alt="Maestro Kenji" className="kenji-mini-portrait" />
+              <span className="kenji-badge">KENJI</span>
+            </button>
+            {mentorAskOpen ? (
+              <div className="kenji-speech-body">
+                <div className="kenji-speech-top">
+                  <strong>
+                    Maestro Kenji · {activeVehicle.shortName} ({activeVehicle.length.toFixed(2)} m)
+                  </strong>
+                  <button type="button" onClick={() => setMentorAskOpen(false)} aria-label="Minimizar consejo">
+                    ▾
+                  </button>
+                </div>
+                <p>{hud.coach}</p>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="kenji-expand-chip"
+                onClick={() => {
+                  setMentorAskOpen(true);
+                  workshopAudio.playVoiceBlip('mentor');
+                }}
+              >
+                Pedir consejo a Kenji ▸
+              </button>
+            )}
+          </div>
+
+          <div className="game-hud-telemetry">
+            <div className="game-stat-chip">
+              <small>VEL</small>
+              <strong>
+                {hud.speedKmh} <small>km/h</small>
+              </strong>
+            </div>
+            {mode === 'parking' ? (
+              <>
+                <div className="game-stat-chip" style={{ borderColor: proximityColor }}>
+                  <small>SENSOR</small>
+                  <strong style={{ color: proximityColor }}>
+                    {hud.minDistCm >= 250 ? '>2,5m' : `${hud.minDistCm}cm`}
+                  </strong>
+                </div>
+                <div className="game-stat-chip">
+                  <small>BOX</small>
+                  <strong>
+                    {hud.insideCount}/4 · {hud.angleErrDeg}°
+                  </strong>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="game-stat-chip">
+                  <small>AGARRE</small>
+                  <strong>{hud.gripPct}%</strong>
+                </div>
+                <div className="game-stat-chip">
+                  <small>ÁPICES</small>
+                  <strong>
+                    {hud.apexDone}/{hud.apexTotal}
+                  </strong>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* REAL SYMPTOM NOTICE BANNER WHILE DRIVING ON RECEPTION / DELIVERY */}
+        {isReception && symptomFeel?.text && symptomLogged && !hud.won && (
+          <div className="ws-driving-symptom-toast" role="status">
+            <AlertTriangle size={15} />
+            <span>
+              <strong>Pista sentida al volante:</strong> {symptomFeel.text} <em>(Anotado en tu orden)</em>
+            </span>
+          </div>
+        )}
+        {isDelivery && !hud.won && (
+          <div className="ws-driving-symptom-toast repaired" role="status">
+            <CheckCircle2 size={15} />
+            <span>
+              <strong>Auto verificado:</strong> Ralentí, frenos y dirección responden limpios. Estaciónalo sin roces para propina extra.
+            </span>
+          </div>
+        )}
+
+        {/* VICTORY OVERLAY */}
+        {hud.won && (
+          <div className="game-victory-backdrop" role="status" aria-live="polite">
+            <div className="parking-victory-card anime-victory-card">
+              <div className="parking-victory-stars">
+                {[1, 2, 3].map((n) => (
+                  <Star
+                    key={n}
+                    size={28}
+                    fill={n <= hud.won.stars ? '#F2B824' : 'transparent'}
+                    color={n <= hud.won.stars ? '#F2B824' : '#5E6575'}
+                  />
+                ))}
+              </div>
+              <h4>
+                {isReception
+                  ? '¡VEHÍCULO EN BOX DE TALLER!'
+                  : isDelivery
+                    ? '¡ENTREGA IMPECABLE AL CLIENTE!'
+                    : hud.won.type === 'parking'
+                      ? '¡MANIOBRA DOMINADA!'
+                      : '¡TRAMO TOUGE COMPLETADO!'}
+              </h4>
+              <p>
+                {activeVehicle.name} ({activeVehicle.length.toFixed(2)} m × {activeVehicle.width.toFixed(3)} m)
+              </p>
+
+              {hud.won.type === 'parking' ? (
+                <div className="parking-victory-stats">
+                  <span>
+                    Centrado: <strong>{hud.won.latCm} cm</strong>
+                  </span>
+                  <span>
+                    Ángulo: <strong>{hud.won.angDeg}°</strong>
+                  </span>
+                  <span>
+                    Cambios 1ª/R: <strong>{hud.won.shifts}</strong>
+                  </span>
+                  <span>
+                    Roces: <strong style={{ color: hud.won.bumps === 0 ? '#5AC48D' : '#FF5A45' }}>{hud.won.bumps}</strong>
+                  </span>
+                </div>
+              ) : (
+                <div className="parking-victory-stats">
+                  <span>
+                    Ápices: <strong>{hud.won.apexDone}/{hud.won.apexTotal}</strong>
+                  </span>
+                  <span>
+                    Fuera de pista: <strong>{hud.won.offRoadSec} s</strong>
+                  </span>
+                  <span>
+                    Trazo: <strong>{hud.won.avgErrM} m</strong>
+                  </span>
+                  <span>
+                    Salida: <strong>{hud.won.exitKmh} km/h</strong>
+                  </span>
+                </div>
+              )}
+
+              {!isPractice && isDelivery && hud.won.stars === 3 && (
+                <div className="ws-tip-banner">
+                  <Sparkles size={15} /> ¡Bono Cero Roces! El cliente te deja <strong>+$30 de propina</strong> y <strong>+3% Reputación</strong>.
+                </div>
+              )}
+
+              <div className="parking-victory-btns">
+                <button type="button" className="parking-mini-btn" onClick={resetRun}>
+                  <RotateCcw size={13} /> Repetir
+                </button>
+                {isPractice ? (
+                  mode === 'parking' ? (
+                    <button
+                      type="button"
+                      className="parking-next-btn"
+                      onClick={() => setPracticeIdx((i) => (i + 1) % PARKING_CHALLENGES.length)}
+                    >
+                      Siguiente Box →
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="parking-next-btn"
+                      onClick={() => setCurveIdx((i) => (i + 1) % CORNERING_TRACKS.length)}
+                    >
+                      Siguiente Tramo Touge →
+                    </button>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    className="parking-next-btn"
+                    onClick={() => handleFinishShiftManeuver(false, false)}
+                  >
+                    {isReception ? 'Abrir el Capó e Iniciar Diagnóstico →' : 'Cerrar Orden y Cobrar Turno →'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TOUCH & DESKTOP CONTROLS */}
+        <div className="game-controls-overlay">
+          <div className="game-left-pad">
+            <div className="game-pad-mini-row">
+              <button
+                type="button"
+                className="game-pad-chip"
+                onClick={() => setSteerUiMode((m) => (m === 'wheel' ? 'arrows' : 'wheel'))}
+              >
+                <Gamepad2 size={12} /> {steerUiMode === 'wheel' ? 'Flechas' : 'Volante'}
+              </button>
+              <button type="button" className="game-pad-chip center" onClick={() => setSteerImmediate(0)}>
+                <Compass size={12} /> 0°
+              </button>
+            </div>
+
+            {steerUiMode === 'wheel' ? (
+              <div className="game-wheel-dock">
+                <div
+                  ref={wheelRef}
+                  className="game-rotary-wheel"
+                  onPointerDown={handleWheelPointerDown}
+                  onPointerMove={handleWheelPointerMove}
+                  onPointerUp={handleWheelPointerUp}
+                  onPointerCancel={handleWheelPointerUp}
+                  role="slider"
+                  aria-label="Volante giratorio táctil"
+                  aria-valuemin={-Math.round(activeVehicle.maxSteerDeg * activeVehicle.steerRatio)}
+                  aria-valuemax={Math.round(activeVehicle.maxSteerDeg * activeVehicle.steerRatio)}
+                  aria-valuenow={steeringWheelDeg}
+                  tabIndex={0}
+                >
+                  <svg
+                    viewBox="0 0 120 120"
+                    className="game-wheel-svg"
+                    style={{ transform: `rotate(${steeringWheelDeg}deg)` }}
+                  >
+                    <circle cx="60" cy="60" r="50" fill="rgba(16,18,24,0.8)" stroke="#DCE1EA" strokeWidth="10" />
+                    <path d="M 52 10 A 50 50 0 0 1 68 10" fill="none" stroke="#F04E32" strokeWidth="11" strokeLinecap="round" />
+                    <line x1="15" y1="60" x2="105" y2="60" stroke="#9FA6B2" strokeWidth="8.5" strokeLinecap="round" />
+                    <line x1="60" y1="60" x2="60" y2="107" stroke="#9FA6B2" strokeWidth="9" strokeLinecap="round" />
+                    <circle cx="60" cy="60" r="17" fill="#1E232D" stroke="#F2B824" strokeWidth="2.5" />
+                    <text x="60" y="63" textAnchor="middle" fontFamily="JetBrains Mono, monospace" fontSize="8" fontWeight="700" fill="#F2B824">
+                      {activeVehicle.id === 'volvo-245' ? '245' : 'M3'}
+                    </text>
+                  </svg>
+                </div>
+                <span className="game-wheel-readout">
+                  {steeringWheelDeg > 0 ? `+${steeringWheelDeg}°` : `${steeringWheelDeg}°`} ({steerDegUI > 0 ? `+${steerDegUI}°` : `${steerDegUI}°`})
+                </span>
+              </div>
+            ) : (
+              <div className="game-arrow-dock">
+                <button type="button" className="game-steer-arrow" {...pedalHoldProps('steerLeftBtn')} aria-label="Girar izquierda">
+                  ◀<small>IZQ</small>
+                </button>
+                <button type="button" className="game-steer-arrow" {...pedalHoldProps('steerRightBtn')} aria-label="Girar derecha">
+                  ▶<small>DER</small>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="game-desktop-kbd-hint">
+            <span>
+              <strong>WASD / Flechas</strong> Conducir
+            </span>
+            <span>
+              <strong>Espacio</strong> Freno
+            </span>
+            <span>
+              <strong>1 / R</strong> Marcha
+            </span>
+            <span>
+              <strong>C</strong> Recto 0°
+            </span>
+            <span>
+              <strong>X</strong> Reiniciar
+            </span>
+          </div>
+
+          <div className="game-right-pad">
+            <div className="game-shifter" role="group" aria-label="Palanca de cambios">
+              <button
+                type="button"
+                className={`game-shift-btn fwd ${gearUI === '1' ? 'active' : ''}`}
+                onClick={() => setGear('1')}
+              >
+                {mode === 'parking' ? '1ª' : 'D'}
+              </button>
+              <button
+                type="button"
+                className={`game-shift-btn rev ${gearUI === 'R' ? 'active' : ''}`}
+                onClick={() => setGear('R')}
+              >
+                R
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className={`game-pedal brake-pedal ${pedalVisual.brake ? 'pressed' : ''}`}
+              {...pedalHoldProps('brakeBtn', 'brake')}
+              aria-label="Pedal de freno"
+            >
+              <span className="pedal-grooves" aria-hidden="true" />
+              <strong>FRENO</strong>
+            </button>
+
+            <button
+              type="button"
+              className={`game-pedal gas-pedal ${gearUI === 'R' ? 'rev-mode' : ''} ${pedalVisual.gas ? 'pressed' : ''}`}
+              {...pedalHoldProps('gasBtn', 'gas')}
+              aria-label="Pedal de acelerador"
+            >
+              <span className="pedal-grooves" aria-hidden="true" />
+              <strong>{gearUI === 'R' ? 'REV (R)' : 'GAS'}</strong>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ==================== 2D ANIME / INITIAL-D CANVAS RENDERER ==================== */
+
+function renderStageCanvas({
+  canvas,
+  stageEl,
+  mode,
+  challenge,
+  track,
+  vehicle,
+  sim,
+  braking,
+  obstaclePolys,
+  idealTraj,
+  evalRes,
+  minDist,
+  camFollow,
+  showGuides,
+  showIdealLine,
+  hasAckermannPerk,
+  skidMarks,
+  now,
+}) {
+  if (!canvas || !stageEl) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const rect = stageEl.getBoundingClientRect();
+  const cssW = Math.max(320, Math.round(rect.width));
+  const cssH = Math.max(320, Math.round(rect.height));
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+  if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+  }
+
+  ctx.save();
+  ctx.scale(dpr, dpr);
+
+  const hudBottomPad = cssW < 720 ? 118 : 96;
+  const hudTopPad = 68;
+  const usableH = Math.max(180, cssH - hudBottomPad - hudTopPad);
+
+  if (mode === 'parking') {
+    ctx.fillStyle = '#11151D';
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    let scale;
+    let offsetX;
+    let offsetY;
+    if (camFollow) {
+      scale = Math.max(26, Math.min(44, Math.min(cssW, usableH) / 9.5));
+      offsetX = cssW / 2 - sim.camX * scale;
+      offsetY = hudTopPad + usableH / 2 - sim.camY * scale;
+    } else {
+      scale = Math.min((cssW - 24) / challenge.worldW, usableH / challenge.worldH);
+      offsetX = (cssW - challenge.worldW * scale) / 2;
+      offsetY = hudTopPad + (usableH - challenge.worldH * scale) / 2;
+    }
+
+    const toX = (mx) => offsetX + mx * scale;
+    const toY = (my) => offsetY + my * scale;
+
+    // Night garage asphalt
+    ctx.fillStyle = '#1E2430';
+    ctx.fillRect(toX(0), toY(0), challenge.worldW * scale, challenge.worldH * scale);
+
+    // 1m tactical grid
+    ctx.strokeStyle = 'rgba(130, 185, 255, 0.055)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= challenge.worldW; x++) {
+      ctx.beginPath();
+      ctx.moveTo(toX(x), toY(0));
+      ctx.lineTo(toX(x), toY(challenge.worldH));
+      ctx.stroke();
+    }
+    for (let y = 0; y <= challenge.worldH; y++) {
+      ctx.beginPath();
+      ctx.moveTo(toX(0), toY(y));
+      ctx.lineTo(toX(challenge.worldW), toY(y));
+      ctx.stroke();
+    }
+
+    drawParkingMarkings(ctx, challenge, toX, toY, scale);
+
+    // Target workshop bay
+    const { target } = challenge;
+    ctx.save();
+    ctx.translate(toX(target.cx), toY(target.cy));
+    ctx.rotate(target.angle);
+    const pulse = 0.55 + 0.35 * Math.sin(now / 340);
+    const bayCol = evalRes?.readyToWin
+      ? '#4CD98B'
+      : evalRes?.wrongDirection
+        ? '#FF5A45'
+        : evalRes?.allInside
+          ? '#F2B824'
+          : '#4FD1FF';
+    ctx.fillStyle = evalRes?.readyToWin ? 'rgba(76,217,139,0.24)' : 'rgba(79,209,255,0.13)';
+    const tw = target.length * scale;
+    const th = target.width * scale;
+    ctx.fillRect(-tw / 2, -th / 2, tw, th);
+    ctx.strokeStyle = bayCol;
+    ctx.lineWidth = evalRes?.readyToWin ? 3.2 : 2.4;
+    ctx.setLineDash(evalRes?.readyToWin ? [] : [9, 6]);
+    ctx.strokeRect(-tw / 2, -th / 2, tw, th);
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = bayCol;
+    ctx.globalAlpha = evalRes?.readyToWin ? 0.95 : pulse;
+    ctx.beginPath();
+    ctx.moveTo(tw * 0.28, 0);
+    ctx.lineTo(tw * 0.12, -10);
+    ctx.lineTo(tw * 0.12, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    for (let i = 0; i < obstaclePolys.length; i++) {
+      drawParkingObstacle(ctx, obstaclePolys[i], toX, toY, scale);
+    }
+
+    if (showIdealLine && idealTraj) {
+      drawIdealParkingPath(ctx, idealTraj, toX, toY, scale, 'lines');
+    }
+
+    if (showGuides) {
+      drawGuides(ctx, sim, vehicle, toX, toY, minDist, hasAckermannPerk, scale);
+    }
+
+    drawAnimeCar(ctx, sim, vehicle, braking, toX, toY, scale);
+
+    if (showIdealLine && idealTraj) {
+      drawIdealParkingPath(ctx, idealTraj, toX, toY, scale, 'pins');
+    }
+
+    if (sim.hitFlash > 0 && sim.lastHit) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 76, 54, ${sim.hitFlash})`;
+      ctx.fillStyle = `rgba(255, 76, 54, ${sim.hitFlash * 0.35})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(toX(sim.lastHit.x), toY(sim.lastHit.y), 16 + (1 - sim.hitFlash) * 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else {
+    // Night Touge Pass
+    ctx.fillStyle = '#121C19';
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    const scale = Math.max(16, Math.min(26, Math.min(cssW, usableH) / 18));
+    const offsetX = cssW / 2 - sim.camX * scale;
+    const offsetY = hudTopPad + usableH / 2 - sim.camY * scale;
+    const toX = (mx) => offsetX + mx * scale;
+    const toY = (my) => offsetY + my * scale;
+
+    ctx.beginPath();
+    track.leftEdge.forEach((p, idx) => (idx === 0 ? ctx.moveTo(toX(p.x), toY(p.y)) : ctx.lineTo(toX(p.x), toY(p.y))));
+    for (let i = track.rightEdge.length - 1; i >= 0; i--) {
+      ctx.lineTo(toX(track.rightEdge[i].x), toY(track.rightEdge[i].y));
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#242B37';
+    ctx.fill();
+
+    [track.leftEdge, track.rightEdge].forEach((edge) => {
+      ctx.strokeStyle = '#EAE4D8';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      edge.forEach((p, idx) => (idx === 0 ? ctx.moveTo(toX(p.x), toY(p.y)) : ctx.lineTo(toX(p.x), toY(p.y))));
+      ctx.stroke();
+
+      ctx.strokeStyle = '#F04E32';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([12, 12]);
+      ctx.beginPath();
+      edge.forEach((p, idx) => (idx === 0 ? ctx.moveTo(toX(p.x), toY(p.y)) : ctx.lineTo(toX(p.x), toY(p.y))));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
+
+    ctx.strokeStyle = 'rgba(242, 184, 36, 0.45)';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([12, 14]);
+    ctx.beginPath();
+    track.spine.forEach((p, idx) => (idx === 0 ? ctx.moveTo(toX(p.x), toY(p.y)) : ctx.lineTo(toX(p.x), toY(p.y))));
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const bStart = Math.floor(track.brakeZone.uStart * (track.spine.length - 1));
+    const bEnd = Math.floor(track.brakeZone.uEnd * (track.spine.length - 1));
+    ctx.strokeStyle = 'rgba(240, 78, 50, 0.65)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    for (let i = bStart; i <= bEnd; i++) {
+      const p = track.idealLine[i];
+      if (i === bStart) ctx.moveTo(toX(p.x), toY(p.y));
+      else ctx.lineTo(toX(p.x), toY(p.y));
+    }
+    ctx.stroke();
+
+    if (showGuides) {
+      ctx.strokeStyle = 'rgba(90, 196, 141, 0.72)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      track.idealLine.forEach((p, idx) => (idx === 0 ? ctx.moveTo(toX(p.x), toY(p.y)) : ctx.lineTo(toX(p.x), toY(p.y))));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    track.apexes.forEach((ap) => {
+      const hit = Boolean(sim.apexHits[ap.id]);
+      ctx.fillStyle = hit ? 'rgba(76, 217, 139, 0.28)' : 'rgba(79, 209, 255, 0.25)';
+      ctx.strokeStyle = hit ? '#4CD98B' : '#4FD1FF';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(toX(ap.x), toY(ap.y), ap.radius * scale * 0.75, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = hit ? '#4CD98B' : '#E8F4FF';
+      ctx.font = '700 10px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(hit ? '✓ ÁPICE' : ap.label, toX(ap.x), toY(ap.y) + 3);
+    });
+
+    const fin = track.finish;
+    ctx.save();
+    ctx.translate(toX(fin.x), toY(fin.y));
+    ctx.rotate(fin.angle + Math.PI / 2);
+    const gateW = fin.halfW * 2 * scale;
+    const sq = 10;
+    const cols = Math.floor(gateW / sq);
+    for (let c = 0; c < cols; c++) {
+      for (let r = 0; r < 2; r++) {
+        ctx.fillStyle = (c + r) % 2 === 0 ? '#FFFDF9' : '#141518';
+        ctx.fillRect(-gateW / 2 + c * sq, -sq + r * sq, sq, sq);
+      }
+    }
+    ctx.restore();
+
+    if (skidMarks.length > 0) {
+      ctx.fillStyle = 'rgba(10, 12, 16, 0.58)';
+      for (let i = 0; i < skidMarks.length; i++) {
+        ctx.fillRect(toX(skidMarks[i].x) - 2, toY(skidMarks[i].y) - 2, 4, 4);
+      }
+    }
+
+    drawAnimeCar(ctx, sim, vehicle, braking, toX, toY, scale);
+  }
+
+  ctx.restore();
+}
+
+function drawParkingMarkings(ctx, challenge, toX, toY, scale) {
+  const m = challenge.markings;
+  ctx.save();
+  if (m.type === 'parallel') {
+    ctx.strokeStyle = 'rgba(255, 253, 249, 0.25)';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([14, 14]);
+    ctx.beginPath();
+    ctx.moveTo(toX(0.4), toY(m.centerLineY));
+    ctx.lineTo(toX(challenge.worldW - 0.4), toY(m.centerLineY));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#F2B824';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(toX(0), toY(m.curbY));
+    ctx.lineTo(toX(challenge.worldW), toY(m.curbY));
+    ctx.stroke();
+  } else if (m.type === 'bay-bottom' || m.type === 'bay-top') {
+    ctx.strokeStyle = 'rgba(255, 253, 249, 0.42)';
+    ctx.lineWidth = 2.2;
+    m.baysX.forEach((bx) => {
+      ctx.beginPath();
+      ctx.moveTo(toX(bx), toY(m.bayTopY));
+      ctx.lineTo(toX(bx), toY(m.bayBottomY));
+      ctx.stroke();
+    });
+  } else if (m.type === 'diagonal-45') {
+    ctx.strokeStyle = 'rgba(242, 184, 36, 0.6)';
+    ctx.lineWidth = 2.2;
+    const ang = -Math.PI / 4;
+    m.centersX.forEach((cx) => {
+      [-1.9, 1.9].forEach((off) => {
+        const bx = cx + off;
+        ctx.beginPath();
+        ctx.moveTo(toX(bx - Math.cos(ang) * 2.55), toY(m.centerY - Math.sin(ang) * 2.55));
+        ctx.lineTo(toX(bx + Math.cos(ang) * 2.55), toY(m.centerY + Math.sin(ang) * 2.55));
+        ctx.stroke();
+      });
+    });
+  } else if (m.type === 'garage-L') {
+    ctx.strokeStyle = 'rgba(242, 184, 36, 0.55)';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.moveTo(toX(m.garageLeftX), toY(m.garageDoorY));
+    ctx.lineTo(toX(m.garageRightX), toY(m.garageDoorY));
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (m.type === 'underground-real') {
+    ctx.strokeStyle = 'rgba(242, 184, 36, 0.65)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(toX(21.0), toY(m.nicheDividerY));
+    ctx.lineTo(toX(26.2), toY(m.nicheDividerY));
+    ctx.stroke();
+    [3.2, 8.75, 16.6, 10.2, 15.8].forEach((tx, idx) => {
+      const ty = idx < 3 ? m.topBayEndY : m.botBayStartY;
+      ctx.beginPath();
+      ctx.moveTo(toX(tx - 0.35), toY(ty));
+      ctx.lineTo(toX(tx + 0.35), toY(ty));
+      ctx.stroke();
+    });
+    if (m.extinguisherPillar) {
+      ctx.fillStyle = '#F04E32';
+      ctx.beginPath();
+      ctx.arc(toX(m.extinguisherPillar.x), toY(m.extinguisherPillar.y + 0.38), Math.max(3, scale * 0.14), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawIdealParkingPath(ctx, idealTraj, toX, toY, scale, pass = 'all') {
+  const { segments, milestones } = idealTraj;
+  if (!segments?.length) return;
+  ctx.save();
+  if (pass === 'all' || pass === 'lines') {
+    for (let s = 0; s < segments.length; s++) {
+      const seg = segments[s];
+      const isRev = seg.gear === 'R';
+      ctx.strokeStyle = isRev ? 'rgba(242, 184, 36, 0.88)' : 'rgba(79, 209, 255, 0.86)';
+      ctx.lineWidth = Math.max(2.4, Math.min(3.8, scale * 0.11));
+      ctx.setLineDash(isRev ? [7, 5] : [11, 5]);
+      ctx.beginPath();
+      seg.pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(toX(p.x), toY(p.y)) : ctx.lineTo(toX(p.x), toY(p.y))));
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
+  if (pass === 'all' || pass === 'pins') {
+    const showTags = scale >= 14;
+    milestones.forEach((m) => {
+      const px = toX(m.x);
+      const py = toY(m.y);
+      const col = m.gear === 'R' ? '#F2B824' : '#4FD1FF';
+      ctx.fillStyle = '#0D1017';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(px, py, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = col;
+      ctx.font = '700 9.5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(m.num), px, py + 0.5);
+
+      if (showTags) {
+        ctx.font = '700 8.5px "JetBrains Mono", monospace';
+        const tw = ctx.measureText(m.tag).width + 10;
+        const th = 16;
+        let lx = px + 12;
+        let ly = py - th / 2;
+        if (m.labelPos === 'left') lx = px - 12 - tw;
+        else if (m.labelPos === 'top') {
+          lx = px - tw / 2;
+          ly = py - 12 - th;
+        } else if (m.labelPos === 'bottom') {
+          lx = px - tw / 2;
+          ly = py + 12;
+        }
+        ctx.fillStyle = 'rgba(10, 13, 19, 0.92)';
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(lx, ly, tw, th, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#F5F2EB';
+        ctx.textAlign = 'left';
+        ctx.fillText(m.tag, lx + 5, ly + th / 2 + 0.5);
+      }
+    });
+  }
+  ctx.textBaseline = 'alphabetic';
+  ctx.restore();
+}
+
+function drawParkingObstacle(ctx, obs, toX, toY, scale) {
+  ctx.save();
+  ctx.translate(toX(obs.cx), toY(obs.cy));
+  ctx.rotate(obs.angle);
+  const w = obs.w * scale;
+  const h = obs.h * scale;
+  if (obs.kind === 'car') {
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath();
+    ctx.roundRect(-w / 2 + 3, -h / 2 + 4, w, h, 8);
+    ctx.fill();
+    ctx.fillStyle = obs.color || '#4A5363';
+    ctx.strokeStyle = '#090B10';
+    ctx.lineWidth = 2.4; // Crisp anime ink outline
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -h / 2, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#181E29';
+    ctx.beginPath();
+    ctx.roundRect(-w * 0.24, -h * 0.38, w * 0.48, h * 0.76, 5);
+    ctx.fill();
+    if (obs.id === 'ram1200') {
+      ctx.save();
+      ctx.rotate(-obs.angle);
+      ctx.fillStyle = 'rgba(245, 242, 235, 0.88)';
+      ctx.font = '700 9.5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('RAM 1200', 0, 3);
+      ctx.restore();
+    }
+  } else if (obs.kind === 'pillar') {
+    ctx.fillStyle = '#F2B824';
+    ctx.strokeStyle = '#090B10';
+    ctx.lineWidth = 2.4;
+    ctx.fillRect(-w / 2, -h / 2, w, h);
+    ctx.strokeRect(-w / 2, -h / 2, w, h);
+    ctx.fillStyle = '#181B22';
+    ctx.fillRect(-w / 2 + 4, -h / 2 + 4, w - 8, h - 8);
+  } else if (obs.kind === 'curb') {
+    ctx.fillStyle = '#323946';
+    ctx.fillRect(-w / 2, -h / 2, w, h);
+    ctx.strokeStyle = '#586274';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-w / 2, -h / 2, w, h);
+  } else {
+    ctx.fillStyle = '#282E3A';
+    ctx.fillRect(-w / 2, -h / 2, w, h);
+    ctx.strokeStyle = '#687387';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-w / 2, -h / 2, w, h);
+  }
+  ctx.restore();
+}
+
+function drawGuides(ctx, sim, vehicle, toX, toY, minDist, hasAckermannPerk, scale) {
+  const dir = sim.gear === 'R' ? -1 : 1;
+  const steerRad = (sim.steerDeg * Math.PI) / 180;
+  const steps = 26;
+  const stepDist = 0.12 * dir;
+  const col = minDist < 0.3 ? 'rgba(255,90,69,0.85)' : minDist < 0.65 ? 'rgba(242,184,36,0.8)' : 'rgba(90,196,141,0.8)';
+  const leftPts = [];
+  const rightPts = [];
+  let px = sim.rx;
+  let py = sim.ry;
+  let pt = sim.theta;
+  const endOff = dir < 0 ? -vehicle.rearOverhang : vehicle.wheelbase + vehicle.frontOverhang;
+  const hw = vehicle.width / 2;
+
+  for (let i = 0; i <= steps; i++) {
+    const cos = Math.cos(pt);
+    const sin = Math.sin(pt);
+    leftPts.push({ x: px + endOff * cos + hw * sin, y: py + endOff * sin - hw * cos });
+    rightPts.push({ x: px + endOff * cos - hw * sin, y: py + endOff * sin + hw * cos });
+    px += stepDist * cos;
+    py += stepDist * sin;
+    pt += (stepDist / vehicle.wheelbase) * Math.tan(steerRad);
+  }
+
+  ctx.save();
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 2.4;
+  ctx.setLineDash([6, 5]);
+  [leftPts, rightPts].forEach((arr) => {
+    ctx.beginPath();
+    arr.forEach((p, idx) => (idx === 0 ? ctx.moveTo(toX(p.x), toY(p.y)) : ctx.lineTo(toX(p.x), toY(p.y))));
+    ctx.stroke();
+  });
+
+  // Bonus Academy Perk: Front outer bumper swing warning arc when reversing with steering!
+  if (hasAckermannPerk && dir < 0 && Math.abs(sim.steerDeg) > 10) {
+    const frontOff = vehicle.wheelbase + vehicle.frontOverhang;
+    const swingSide = sim.steerDeg > 0 ? -hw : hw;
+    const swingPts = [];
+    let sx = sim.rx;
+    let sy = sim.ry;
+    let st = sim.theta;
+    for (let i = 0; i <= 18; i++) {
+      const cos = Math.cos(st);
+      const sin = Math.sin(st);
+      swingPts.push({ x: sx + frontOff * cos + swingSide * sin, y: sy + frontOff * sin - swingSide * cos });
+      sx += stepDist * cos;
+      sy += stepDist * sin;
+      st += (stepDist / vehicle.wheelbase) * Math.tan(steerRad);
+    }
+    ctx.strokeStyle = 'rgba(240, 78, 50, 0.62)';
+    ctx.lineWidth = Math.max(1.8, scale * 0.06);
+    ctx.beginPath();
+    swingPts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(toX(p.x), toY(p.y)) : ctx.lineTo(toX(p.x), toY(p.y))));
+    ctx.stroke();
+  }
+
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+function drawAnimeCar(ctx, sim, vehicle, braking, toX, toY, scale) {
+  const ack = computeAckermann(sim.steerDeg, vehicle);
+  ctx.save();
+  ctx.translate(toX(sim.rx), toY(sim.ry));
+  ctx.rotate(sim.theta);
+
+  const rearX = -vehicle.rearOverhang * scale;
+  const frontX = (vehicle.wheelbase + vehicle.frontOverhang) * scale;
+  const totalL = vehicle.length * scale;
+  const halfW = (vehicle.width / 2) * scale;
+  const wheelW = 0.23 * scale;
+  const wheelL = 0.64 * scale;
+  const halfTrack = (vehicle.track / 2) * scale;
+  const wbPx = vehicle.wheelbase * scale;
+
+  // Initial D warm headlight cones on night asphalt!
+  const beamGrad = ctx.createLinearGradient(frontX, 0, frontX + scale * 3.1, 0);
+  beamGrad.addColorStop(0, 'rgba(255, 244, 190, 0.26)');
+  beamGrad.addColorStop(1, 'rgba(255, 244, 190, 0)');
+  ctx.fillStyle = beamGrad;
+  ctx.beginPath();
+  ctx.moveTo(frontX, -halfW * 0.85);
+  ctx.lineTo(frontX + scale * 3.1, -halfW * 1.65);
+  ctx.lineTo(frontX + scale * 3.1, halfW * 1.65);
+  ctx.lineTo(frontX, halfW * 0.85);
+  ctx.closePath();
+  ctx.fill();
+
+  // Drop shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.52)';
+  ctx.beginPath();
+  ctx.roundRect(rearX + 3, -halfW + 4, totalL, halfW * 2, vehicle.id === 'volvo-245' ? 4 : 10);
+  ctx.fill();
+
+  const drawWheel = (wx, wy, deg) => {
+    ctx.save();
+    ctx.translate(wx, wy);
+    ctx.rotate((deg * Math.PI) / 180);
+    ctx.fillStyle = '#0D0F14';
+    ctx.strokeStyle = '#636E85';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-wheelL / 2, -wheelW / 2, wheelL, wheelW, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  };
+  drawWheel(0, -halfTrack, 0);
+  drawWheel(0, halfTrack, 0);
+  drawWheel(wbPx, -halfTrack, ack.leftDeg);
+  drawWheel(wbPx, halfTrack, ack.rightDeg);
+
+  // Mirrors
+  const mirrorX = wbPx * 0.72;
+  const mirrorOut = ((vehicle.mirrorWidth - vehicle.width) / 2) * scale;
+  ctx.fillStyle = vehicle.bodyColor;
+  ctx.strokeStyle = '#090B10';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.roundRect(mirrorX - 3, -halfW - mirrorOut, 7, mirrorOut + 2, 2);
+  ctx.roundRect(mirrorX - 3, halfW - 2, 7, mirrorOut + 2, 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Cel-shaded anime body with bold ink border
+  const cornerRadius = vehicle.id === 'volvo-245' ? 4 : 10;
+  const grad = ctx.createLinearGradient(rearX, -halfW, frontX, halfW);
+  grad.addColorStop(0, vehicle.bodyDark);
+  grad.addColorStop(0.48, vehicle.bodyColor);
+  grad.addColorStop(0.8, vehicle.bodyHighlight);
+  grad.addColorStop(1, vehicle.bodyColor);
+  ctx.fillStyle = grad;
+  ctx.strokeStyle = '#090B10';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.roundRect(rearX, -halfW, totalL, halfW * 2, cornerRadius);
+  ctx.fill();
+  ctx.stroke();
+
+  // Anime white cel-highlight line along top edge
+  ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(rearX + 8, -halfW + 2.5);
+  ctx.lineTo(frontX - 8, -halfW + 2.5);
+  ctx.stroke();
+
+  // Cabin glass
+  const cabinRear =
+    vehicle.bodyStyle === 'wagon'
+      ? rearX + totalL * 0.06
+      : vehicle.bodyStyle === 'sedan'
+        ? rearX + totalL * 0.21
+        : rearX + totalL * 0.12;
+  const cabinFront = frontX - totalL * 0.28;
+  const cabinW = halfW * 0.76;
+  ctx.fillStyle = '#151C28';
+  ctx.strokeStyle = '#090B10';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.roundRect(cabinRear, -cabinW, cabinFront - cabinRear, cabinW * 2, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  // Windshield cel reflection slash
+  ctx.fillStyle = 'rgba(135, 210, 255, 0.38)';
+  ctx.beginPath();
+  ctx.roundRect(cabinFront - totalL * 0.12, -cabinW + 2, totalL * 0.1, (cabinW - 2) * 2, 3);
+  ctx.fill();
+
+  // Headlights, brake lights & reverse lights
+  ctx.fillStyle = '#FFF6C4';
+  ctx.fillRect(frontX - 4, -halfW + 4, 3.8, Math.max(5, halfW * 0.34));
+  ctx.fillRect(frontX - 4, halfW - Math.max(9, halfW * 0.34 + 4), 3.8, Math.max(5, halfW * 0.34));
+
+  ctx.fillStyle = braking ? '#FF2B1C' : '#A61F17';
+  ctx.fillRect(rearX + 1, -halfW + 4, 3.8, Math.max(6, halfW * 0.36));
+  ctx.fillRect(rearX + 1, halfW - Math.max(10, halfW * 0.36 + 4), 3.8, Math.max(6, halfW * 0.36));
+  if (sim.gear === 'R') {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(rearX + 1, -halfW + halfW * 0.44, 3.8, Math.max(4, halfW * 0.2));
+    ctx.fillRect(rearX + 1, halfW - halfW * 0.64, 3.8, Math.max(4, halfW * 0.2));
+  }
+
+  // Rear axle yellow pivot dot
+  ctx.fillStyle = '#F2B824';
+  ctx.strokeStyle = '#090B10';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(3.2, scale * 0.11), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}
