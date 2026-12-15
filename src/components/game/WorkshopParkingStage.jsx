@@ -85,7 +85,7 @@ export default function WorkshopParkingStage({
 
   const [gearUI, setGearUI] = useState('R');
   const [steerDegUI, setSteerDegUI] = useState(0);
-  const [pedalVisual, setPedalVisual] = useState({ gas: false, brake: false });
+  const [pedalVisual, setPedalVisual] = useState({ gas: false, brake: false, left: false, right: false });
   const [symptomLogged, setSymptomLogged] = useState(false);
 
   const activeChallenge = useMemo(() => {
@@ -126,7 +126,14 @@ export default function WorkshopParkingStage({
   const stageRef = useRef(null);
   const canvasRef = useRef(null);
   const wheelRef = useRef(null);
-  const wheelDragRef = useRef({ active: false, pointerId: null, lastAngle: 0 });
+  const controlsOverlayRef = useRef(null);
+  const wheelDragRef = useRef({ active: false, pointerId: null, lastAngle: 0, cx: 0, cy: 0 });
+  const activeHoldPointersRef = useRef({
+    gasBtn: new Set(),
+    brakeBtn: new Set(),
+    steerLeftBtn: new Set(),
+    steerRightBtn: new Set(),
+  });
   const skidMarksRef = useRef([]);
 
   const obstaclePolys = useMemo(
@@ -385,11 +392,65 @@ export default function WorkshopParkingStage({
     };
   }, [resetRun, setGear, setSteerImmediate]);
 
+  const releaseAllTouchControls = useCallback(() => {
+    const map = activeHoldPointersRef.current;
+    Object.keys(map).forEach((field) => {
+      map[field].clear();
+      inputRef.current[field] = false;
+    });
+    wheelDragRef.current = { active: false, pointerId: null, lastAngle: 0, cx: 0, cy: 0 };
+    setPedalVisual((prev) =>
+      prev.gas || prev.brake || prev.left || prev.right
+        ? { gas: false, brake: false, left: false, right: false }
+        : prev,
+    );
+  }, []);
+
+  const releaseHoldPointer = useCallback((pointerId, onlyField = null) => {
+    const map = activeHoldPointersRef.current;
+    const visualMap = {
+      gasBtn: 'gas',
+      brakeBtn: 'brake',
+      steerLeftBtn: 'left',
+      steerRightBtn: 'right',
+    };
+    const fields = onlyField ? [onlyField] : Object.keys(map);
+    let visualChanged = false;
+    const nextVisual = {};
+
+    fields.forEach((field) => {
+      const set = map[field];
+      if (!set) return;
+      if (pointerId == null) {
+        set.clear();
+      } else {
+        set.delete(pointerId);
+      }
+      const isDown = set.size > 0;
+      if (inputRef.current[field] !== isDown) {
+        inputRef.current[field] = isDown;
+        const vKey = visualMap[field];
+        if (vKey) {
+          nextVisual[vKey] = isDown;
+          visualChanged = true;
+        }
+      }
+    });
+
+    if (visualChanged) {
+      setPedalVisual((prev) => ({ ...prev, ...nextVisual }));
+    }
+  }, []);
+
   const handleWheelPointerDown = (e) => {
     e.preventDefault();
     const el = wheelRef.current;
     if (!el) return;
-    el.setPointerCapture?.(e.pointerId);
+    try {
+      el.setPointerCapture?.(e.pointerId);
+    } catch {
+      // iOS WebKit can throw if pointer capture is unavailable for synthetic/multi-touch
+    }
     const rect = el.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
@@ -397,27 +458,50 @@ export default function WorkshopParkingStage({
       active: true,
       pointerId: e.pointerId,
       lastAngle: Math.atan2(e.clientY - cy, e.clientX - cx),
+      cx,
+      cy,
     };
   };
+
+  const applyWheelMove = useCallback(
+    (clientX, clientY) => {
+      const drag = wheelDragRef.current;
+      if (!drag.active) return;
+      const el = wheelRef.current;
+      let cx = drag.cx;
+      let cy = drag.cy;
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        cx = rect.left + rect.width / 2;
+        cy = rect.top + rect.height / 2;
+        drag.cx = cx;
+        drag.cy = cy;
+      }
+      const dx = clientX - cx;
+      const dy = clientY - cy;
+      // Deadzone near wheel hub avoids 180deg atan2 jumps when thumb crosses center
+      if (Math.hypot(dx, dy) < 10) return;
+
+      const ang = Math.atan2(dy, dx);
+      let delta = ang - drag.lastAngle;
+      if (delta > Math.PI) delta -= Math.PI * 2;
+      if (delta < -Math.PI) delta += Math.PI * 2;
+      // Clamp extreme jump deltas on noisy touch frames
+      delta = Math.max(-0.65, Math.min(0.65, delta));
+      drag.lastAngle = ang;
+
+      const wheelDegDelta = (delta * 180) / Math.PI;
+      const frontDelta = wheelDegDelta / 8.5;
+      setSteerImmediate(simRef.current.steerDeg + frontDelta);
+    },
+    [setSteerImmediate],
+  );
 
   const handleWheelPointerMove = (e) => {
     const drag = wheelDragRef.current;
     if (!drag.active || drag.pointerId !== e.pointerId) return;
     e.preventDefault();
-    const el = wheelRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const ang = Math.atan2(e.clientY - cy, e.clientX - cx);
-    let delta = ang - drag.lastAngle;
-    if (delta > Math.PI) delta -= Math.PI * 2;
-    if (delta < -Math.PI) delta += Math.PI * 2;
-    drag.lastAngle = ang;
-
-    const wheelDegDelta = (delta * 180) / Math.PI;
-    const frontDelta = wheelDegDelta / 8.5;
-    setSteerImmediate(simRef.current.steerDeg + frontDelta);
+    applyWheelMove(e.clientX, e.clientY);
   };
 
   const handleWheelPointerUp = (e) => {
@@ -427,21 +511,101 @@ export default function WorkshopParkingStage({
     }
   };
 
+  // Global iOS/Android anti-stuck pointer & touch failsafe + non-passive touchstart selection blocker
+  useEffect(() => {
+    const onGlobalPointerMove = (e) => {
+      const drag = wheelDragRef.current;
+      if (drag.active && drag.pointerId === e.pointerId) {
+        applyWheelMove(e.clientX, e.clientY);
+      }
+    };
+
+    const onGlobalPointerEnd = (e) => {
+      if (wheelDragRef.current.active && wheelDragRef.current.pointerId === e.pointerId) {
+        wheelDragRef.current.active = false;
+        wheelDragRef.current.pointerId = null;
+      }
+      releaseHoldPointer(e.pointerId);
+    };
+
+    const onGlobalTouchEnd = (e) => {
+      // Failsafe: if zero fingers remain on screen, guarantee nothing can stay stuck
+      if (!e.touches || e.touches.length === 0) {
+        releaseAllTouchControls();
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) releaseAllTouchControls();
+    };
+
+    const overlayEl = controlsOverlayRef.current;
+    const onOverlayTouchStart = (e) => {
+      // Non-passive preventDefault stops iOS Safari/Chrome long-press text selection & loupe
+      const target = e.target && e.target.closest ? e.target.closest('[data-touch-hold="true"]') : null;
+      if (target) {
+        e.preventDefault();
+      }
+    };
+    const preventSelection = (e) => {
+      e.preventDefault();
+    };
+
+    window.addEventListener('pointermove', onGlobalPointerMove, { passive: true });
+    window.addEventListener('pointerup', onGlobalPointerEnd);
+    window.addEventListener('pointercancel', onGlobalPointerEnd);
+    window.addEventListener('touchend', onGlobalTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onGlobalTouchEnd, { passive: true });
+    window.addEventListener('blur', releaseAllTouchControls);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    if (overlayEl) {
+      overlayEl.addEventListener('touchstart', onOverlayTouchStart, { passive: false });
+      overlayEl.addEventListener('selectstart', preventSelection);
+      overlayEl.addEventListener('contextmenu', preventSelection);
+    }
+
+    return () => {
+      window.removeEventListener('pointermove', onGlobalPointerMove);
+      window.removeEventListener('pointerup', onGlobalPointerEnd);
+      window.removeEventListener('pointercancel', onGlobalPointerEnd);
+      window.removeEventListener('touchend', onGlobalTouchEnd);
+      window.removeEventListener('touchcancel', onGlobalTouchEnd);
+      window.removeEventListener('blur', releaseAllTouchControls);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (overlayEl) {
+        overlayEl.removeEventListener('touchstart', onOverlayTouchStart);
+        overlayEl.removeEventListener('selectstart', preventSelection);
+        overlayEl.removeEventListener('contextmenu', preventSelection);
+      }
+      releaseAllTouchControls();
+    };
+  }, [applyWheelMove, releaseAllTouchControls, releaseHoldPointer]);
+
   const pedalHoldProps = (field, visualKey) => ({
+    'data-touch-hold': 'true',
+    onContextMenu: (e) => e.preventDefault(),
     onPointerDown: (e) => {
       e.preventDefault();
-      e.currentTarget.setPointerCapture?.(e.pointerId);
+      try {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is rejected on iOS multi-touch
+      }
+      const set = activeHoldPointersRef.current[field];
+      if (set) set.add(e.pointerId);
       inputRef.current[field] = true;
-      if (visualKey) setPedalVisual((p) => ({ ...p, [visualKey]: true }));
+      if (visualKey) setPedalVisual((p) => (p[visualKey] ? p : { ...p, [visualKey]: true }));
     },
     onPointerUp: (e) => {
       e.preventDefault();
-      inputRef.current[field] = false;
-      if (visualKey) setPedalVisual((p) => ({ ...p, [visualKey]: false }));
+      releaseHoldPointer(e.pointerId, field);
     },
-    onPointerCancel: () => {
-      inputRef.current[field] = false;
-      if (visualKey) setPedalVisual((p) => ({ ...p, [visualKey]: false }));
+    onPointerCancel: (e) => {
+      releaseHoldPointer(e.pointerId, field);
+    },
+    onLostPointerCapture: (e) => {
+      releaseHoldPointer(e.pointerId, field);
     },
   });
 
@@ -1301,17 +1465,28 @@ export default function WorkshopParkingStage({
         )}
 
         {/* TOUCH & DESKTOP CONTROLS */}
-        <div className="game-controls-overlay">
+        <div ref={controlsOverlayRef} className="game-controls-overlay">
           <div className="game-left-pad">
             <div className="game-pad-mini-row">
               <button
                 type="button"
                 className="game-pad-chip"
-                onClick={() => setSteerUiMode((m) => (m === 'wheel' ? 'arrows' : 'wheel'))}
+                onClick={() => {
+                  releaseAllTouchControls();
+                  setSteerUiMode((m) => (m === 'wheel' ? 'arrows' : 'wheel'));
+                }}
               >
                 <Gamepad2 size={12} /> {steerUiMode === 'wheel' ? 'Flechas' : 'Volante'}
               </button>
-              <button type="button" className="game-pad-chip center" onClick={() => setSteerImmediate(0)}>
+              <button
+                type="button"
+                className="game-pad-chip center"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  setSteerImmediate(0);
+                }}
+                onClick={() => setSteerImmediate(0)}
+              >
                 <Compass size={12} /> 0°
               </button>
             </div>
@@ -1320,11 +1495,14 @@ export default function WorkshopParkingStage({
               <div className="game-wheel-dock">
                 <div
                   ref={wheelRef}
+                  data-touch-hold="true"
                   className="game-rotary-wheel"
+                  onContextMenu={(e) => e.preventDefault()}
                   onPointerDown={handleWheelPointerDown}
                   onPointerMove={handleWheelPointerMove}
                   onPointerUp={handleWheelPointerUp}
                   onPointerCancel={handleWheelPointerUp}
+                  onLostPointerCapture={handleWheelPointerUp}
                   role="slider"
                   aria-label="Volante giratorio táctil"
                   aria-valuemin={-Math.round(activeVehicle.maxSteerDeg * activeVehicle.steerRatio)}
@@ -1353,10 +1531,20 @@ export default function WorkshopParkingStage({
               </div>
             ) : (
               <div className="game-arrow-dock">
-                <button type="button" className="game-steer-arrow" {...pedalHoldProps('steerLeftBtn')} aria-label="Girar izquierda">
+                <button
+                  type="button"
+                  className={`game-steer-arrow ${pedalVisual.left ? 'pressed' : ''}`}
+                  {...pedalHoldProps('steerLeftBtn', 'left')}
+                  aria-label="Girar izquierda"
+                >
                   ◀<small>IZQ</small>
                 </button>
-                <button type="button" className="game-steer-arrow" {...pedalHoldProps('steerRightBtn')} aria-label="Girar derecha">
+                <button
+                  type="button"
+                  className={`game-steer-arrow ${pedalVisual.right ? 'pressed' : ''}`}
+                  {...pedalHoldProps('steerRightBtn', 'right')}
+                  aria-label="Girar derecha"
+                >
                   ▶<small>DER</small>
                 </button>
               </div>
@@ -1385,14 +1573,26 @@ export default function WorkshopParkingStage({
             <div className="game-shifter" role="group" aria-label="Palanca de cambios">
               <button
                 type="button"
+                data-touch-hold="true"
                 className={`game-shift-btn fwd ${gearUI === '1' ? 'active' : ''}`}
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  setGear('1');
+                }}
                 onClick={() => setGear('1')}
               >
                 {mode === 'parking' ? '1ª' : 'D'}
               </button>
               <button
                 type="button"
+                data-touch-hold="true"
                 className={`game-shift-btn rev ${gearUI === 'R' ? 'active' : ''}`}
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  setGear('R');
+                }}
                 onClick={() => setGear('R')}
               >
                 R

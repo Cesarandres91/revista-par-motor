@@ -770,6 +770,10 @@
   height: calc(100dvh - 54px);
   min-height: 540px;
   background: #0d1118;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .ws-parking-topbar {

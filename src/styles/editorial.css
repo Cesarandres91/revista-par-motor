@@ -4545,6 +4545,18 @@ a {
   gap: 12px;
   pointer-events: none;
   z-index: 6;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.game-controls-overlay * {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-drag: none;
 }
 
 .game-left-pad,
@@ -4643,18 +4655,23 @@ a {
   justify-content: center;
   gap: 2px;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .game-steer-arrow small {
   font-family: var(--f-mono);
   font-size: 0.62rem;
   color: #F2B824;
+  pointer-events: none;
 }
 
+.game-steer-arrow.pressed,
 .game-steer-arrow:active {
   background: #2E3748;
   border-color: #F2B824;
-  transform: scale(0.96);
+  transform: scale(0.95);
 }
 
 .game-desktop-kbd-hint {
@@ -4701,6 +4718,10 @@ a {
   font-family: var(--f-mono);
   font-size: 0.88rem;
   font-weight: 800;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .game-shift-btn.fwd.active {
@@ -4727,8 +4748,16 @@ a {
   font-weight: 800;
   letter-spacing: 0.05em;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   transition: transform 0.06s ease, box-shadow 0.08s ease;
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5);
+}
+
+.game-pedal strong,
+.game-pedal span {
+  pointer-events: none;
 }
 
 .pedal-grooves {
