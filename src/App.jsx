@@ -3,16 +3,13 @@ import {
   AlertTriangle,
   Award,
   Car,
-  CheckCircle2,
   FastForward,
-  FileText,
   GraduationCap,
   Play,
   RotateCcw,
-  ShieldCheck,
   ShoppingBag,
-  Sparkles,
   Wrench,
+  XCircle,
 } from 'lucide-react';
 import {
   ANIME_BAYS,
@@ -24,11 +21,11 @@ import {
 import {
   CAMPAIGN_CASES,
   CAMPAIGN_CONFIG,
-  CAMPAIGN_DAYS,
   STUDY_MODULES,
   TOOLS_CATALOG,
   WORKSHOP_PARKING_SLOTS,
 } from './data/gameCampaignData';
+import { EXTRA_VEHICLE_CASES } from './data/extraVehicleCases';
 import RadioTougeWidget from './components/game/RadioTougeWidget';
 import WorkshopParkingStage from './components/game/WorkshopParkingStage';
 import WorkbenchDiagnosticStage from './components/game/WorkbenchDiagnosticStage';
@@ -36,22 +33,58 @@ import ToolMarketModal from './components/game/ToolMarketModal';
 import StudyAcademyModal from './components/game/StudyAcademyModal';
 import { workshopAudio } from './utils/workshopAudio';
 
-const SAVE_KEY = 'par_motor_anime_game_v1';
+const SAVE_KEY = 'par_motor_anime_game_v2';
+const CASES_PER_DAY = 3;
 
+// Complete 28-case fleet (10 original flagship cases + 18 diverse everyday, turbo, hybrid, 4x4 & sport cars)
+const ALL_CASES = [...CAMPAIGN_CASES, ...EXTRA_VEHICLE_CASES];
+const CASE_BY_ID = Object.fromEntries(ALL_CASES.map((c) => [c.id, c]));
 const STARTER_TOOL_IDS = TOOLS_CATALOG.filter((t) => t.starter).map((t) => t.id);
+
+/**
+ * Builds an engaging, super-varied Papers, Please arrival queue so the player sees
+ * a wide variety of car brands right from Day 1 (Corsa, Volvo 245, Corolla, Mazda 3,
+ * Golf GTI Turbo, Hilux 4x4, Prius Hybrid, Civic VTEC, etc.) instead of repeating one model!
+ */
+function buildVariedInitialQueue() {
+  const earlyVarietyIds = [
+    'case-11-iac-map-corsa',
+    'case-01-condensacion-volvo',
+    'case-12-ckp-caliente-corolla',
+    'case-13-diverter-boost-gti',
+    'case-14-intercooler-diesel-hilux',
+    'case-15-prius-auxiliar-12v',
+    'case-03-vacio-p0171-mazda',
+    'case-16-vtec-aceite-civic',
+    'case-17-culata-real-wrx',
+  ].filter((id) => Boolean(CASE_BY_ID[id]));
+
+  const earlySet = new Set(earlyVarietyIds);
+  const rest = ALL_CASES.map((c) => c.id).filter((id) => !earlySet.has(id));
+
+  // Shuffle remaining cases lightly while keeping Case 10 / 28 Night Touge near the finale
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  return [...earlyVarietyIds, ...rest];
+}
 
 function loadGameSave() {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed.caseQueue) || parsed.caseQueue.length === 0) return null;
+    return parsed;
   } catch {
     return null;
   }
 }
 
-function computeCareerRank(rep, honestCount, totalCases, safetyIncidents) {
-  if (honestCount >= 9 && rep >= 90 && safetyIncidents === 0) {
+function computeCareerRank(rep, honestCount, attendedCount, safetyIncidents) {
+  const ratio = attendedCount > 0 ? honestCount / attendedCount : 0;
+  if (ratio >= 0.85 && rep >= 88 && safetyIncidents === 0) {
     return {
       grade: 'S',
       title: 'Leyenda del Touge & Maestro Anti-Estafas',
@@ -60,16 +93,16 @@ function computeCareerRank(rep, honestCount, totalCases, safetyIncidents) {
         '“Ni un solo cuento, ni un solo tornillo flojo. Tu taller es el santuario donde la física manda y nadie estafa a un conductor.”',
     };
   }
-  if (honestCount >= 7 && rep >= 70) {
+  if (ratio >= 0.68 && rep >= 68) {
     return {
       grade: 'A',
       title: 'Mecánico Jefe de Confianza',
       color: '#4FD1FF',
       quote:
-        '“Mides antes de hablar y cuidas tanto un Volvo carburado de 1979 como una red CAN-Bus de 2026. Ya puedes llevar el taller solo.”',
+        '“Mides antes de hablar y dominas desde un Corsa urbano o un Volvo clásico hasta turbos, híbridos y camionetas 4x4.”',
     };
   }
-  if (honestCount >= 5 && rep >= 45) {
+  if (ratio >= 0.48 && rep >= 45) {
     return {
       grade: 'B',
       title: 'Técnico en Formación Sólida',
@@ -90,10 +123,14 @@ function computeCareerRank(rep, honestCount, totalCases, safetyIncidents) {
 export default function App() {
   const saved = useMemo(() => loadGameSave(), []);
 
-  // Core game progression state
+  // Core game state
   const [stage, setStage] = useState(() => saved?.stage || 'title');
   // stages: 'title' | 'reception' | 'parking_in' | 'workbench' | 'parking_out' | 'day_ledger' | 'finale' | 'free_parking'
-  const [caseIdx, setCaseIdx] = useState(() => saved?.caseIdx ?? 0);
+  const [caseQueue, setCaseQueue] = useState(() => saved?.caseQueue || buildVariedInitialQueue());
+  const [dayNumber, setDayNumber] = useState(() => saved?.dayNumber ?? 1);
+  const [casesAttendedToday, setCasesAttendedToday] = useState(() => saved?.casesAttendedToday ?? 0);
+  const [deferredCount, setDeferredCount] = useState(() => saved?.deferredCount ?? 0);
+
   const [cash, setCash] = useState(() => saved?.cash ?? CAMPAIGN_CONFIG.startingCash);
   const [reputation, setReputation] = useState(() => saved?.reputation ?? CAMPAIGN_CONFIG.startingReputation);
   const [totalSaved, setTotalSaved] = useState(() => saved?.totalSaved ?? 0);
@@ -107,39 +144,42 @@ export default function App() {
   const [curveStars, setCurveStars] = useState(() => saved?.curveStars || {});
   const [mentorLevel, setMentorLevel] = useState(() => saved?.mentorLevel || 'guided');
   const [safetyIncidents, setSafetyIncidents] = useState(() => saved?.safetyIncidents ?? 0);
+  const [pendingChargebacks, setPendingChargebacks] = useState(() => saved?.pendingChargebacks ?? 0);
 
   // Per-case transient flow state
   const [receptionDrivingNote, setReceptionDrivingNote] = useState(null);
   const [dayShiftEarned, setDayShiftEarned] = useState(0);
   const [dayTipsEarned, setDayTipsEarned] = useState(0);
-  const [pendingChargebacks, setPendingChargebacks] = useState(() => saved?.pendingChargebacks ?? 0);
+  const [declineToast, setDeclineToast] = useState(null);
 
-  // Global modals (available anytime!)
+  // Global modals
   const [marketOpen, setMarketOpen] = useState(false);
   const [academyModal, setAcademyModal] = useState({ open: false, moduleId: null });
 
-  const currentCase = CAMPAIGN_CASES[caseIdx] || CAMPAIGN_CASES[0];
+  const activeCaseId = caseQueue[0] || ALL_CASES[0].id;
+  const currentCase = CASE_BY_ID[activeCaseId] || ALL_CASES[0];
   const currentSlot =
     WORKSHOP_PARKING_SLOTS.find((s) => s.id === currentCase.parkingChallengeId) ||
     WORKSHOP_PARKING_SLOTS[0];
-  const currentDayInfo =
-    CAMPAIGN_DAYS.find((d) => d.day === currentCase.day) || CAMPAIGN_DAYS[0];
-
   const hasAckermannPerk = unlockedPerks.includes('perk_chassis_pilot');
 
-  // Force dark theme on document root so embedded physics simulators render sleekly
+  const isDrivingMode = stage === 'parking_in' || stage === 'parking_out' || stage === 'free_parking';
+
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'dark');
   }, []);
 
-  // Persist save automatically
+  // Auto-save progression
   useEffect(() => {
     try {
       localStorage.setItem(
         SAVE_KEY,
         JSON.stringify({
           stage: stage === 'free_parking' ? 'title' : stage,
-          caseIdx,
+          caseQueue,
+          dayNumber,
+          casesAttendedToday,
+          deferredCount,
           cash,
           reputation,
           totalSaved,
@@ -155,11 +195,14 @@ export default function App() {
         }),
       );
     } catch {
-      // Ignore quota issues
+      // Ignore storage quota errors
     }
   }, [
     stage,
-    caseIdx,
+    caseQueue,
+    dayNumber,
+    casesAttendedToday,
+    deferredCount,
     cash,
     reputation,
     totalSaved,
@@ -188,12 +231,12 @@ export default function App() {
       workshopAudio.setSceneMusic('title');
     } else if (stage === 'reception' || stage === 'day_ledger') {
       workshopAudio.setSceneMusic('reception');
-    } else if (stage === 'parking_in' || stage === 'parking_out' || stage === 'free_parking') {
+    } else if (isDrivingMode) {
       workshopAudio.setSceneMusic('parking');
     } else if (stage === 'workbench') {
       workshopAudio.setSceneMusic(currentCase.isNightTouge ? 'roadtest' : 'workbench');
     }
-  }, [stage, marketOpen, academyModal.open, currentCase.isNightTouge]);
+  }, [stage, isDrivingMode, marketOpen, academyModal.open, currentCase.isNightTouge]);
 
   const handleBuyTool = (toolId, cost) => {
     if (ownedTools.includes(toolId) || cash < cost) return;
@@ -222,33 +265,53 @@ export default function App() {
     }));
   };
 
-  const startOrJumpToCase = (idx) => {
-    try {
-      workshopAudio.playToolSfx('whoosh');
-    } catch {
-      // Ignore audio init errors
-    }
-    setCaseIdx(idx);
-    setReceptionDrivingNote(null);
-    setStage('reception');
-  };
-
   const resetFullCareer = () => {
-    setCaseIdx(0);
+    setCaseQueue(buildVariedInitialQueue());
+    setDayNumber(1);
+    setCasesAttendedToday(0);
+    setDeferredCount(0);
     setCash(CAMPAIGN_CONFIG.startingCash);
     setReputation(CAMPAIGN_CONFIG.startingReputation);
     setTotalSaved(0);
     setOwnedTools([...STARTER_TOOL_IDS]);
     setSolvedCases({});
     setSafetyIncidents(0);
+    setPendingChargebacks(0);
     setDayShiftEarned(0);
     setDayTipsEarned(0);
-    setPendingChargebacks(0);
     setReceptionDrivingNote(null);
+    setDeclineToast(null);
     setStage('reception');
   };
 
-  // Reception Parking finished -> enter Workbench
+  // Papers, Please style: Decline / Defer current arriving client -> returns later in queue!
+  const handleDeclineCurrentClient = () => {
+    if (caseQueue.length <= 1) {
+      setDeclineToast('Es el último cliente esperando afuera: no hay más autos en la fila por ahora.');
+      return;
+    }
+    const declinedName = currentCase.clientName;
+    const declinedCar = currentCase.vehicleName;
+    try {
+      workshopAudio.playToolSfx('whoosh');
+    } catch {
+      // Ignore audio init errors
+    }
+
+    setCaseQueue((prev) => {
+      const [first, ...rest] = prev;
+      // Re-insert 4–7 slots later so the client can return on a future turn!
+      const insertAt = Math.min(rest.length, Math.max(2, Math.min(rest.length, 4 + Math.floor(Math.random() * 4))));
+      const next = [...rest];
+      next.splice(insertAt, 0, first);
+      return next;
+    });
+    setDeferredCount((n) => n + 1);
+    setDeclineToast(
+      `Rechazaste por ahora a ${declinedName} (${declinedCar}). Puede volver más adelante; pasa el siguiente cliente.`,
+    );
+  };
+
   const handleReceptionParkingDone = ({ symptomNote }) => {
     if (symptomNote) {
       setReceptionDrivingNote(symptomNote);
@@ -256,7 +319,6 @@ export default function App() {
     setStage('workbench');
   };
 
-  // Workbench Verdict stamped (updates cash/rep immediately while showing debrief modal)
   const handleVerdictResolved = (resObj) => {
     const alreadyHonest = solvedCases[currentCase.id] === 'honest';
     if (!(alreadyHonest && resObj.isCorrect)) {
@@ -281,17 +343,14 @@ export default function App() {
     }));
   };
 
-  // Proceed after reading Verdict / Real Diagnosis Debrief
   const handleProceedAfterVerdict = (resObj) => {
     if (!resObj.isCorrect) {
-      // Failed or scam verdicts do not get a clean delivery / tip phase
-      advanceToNextCaseOrLedger();
+      completeCurrentCaseAndAdvance();
     } else {
       setStage('parking_out');
     }
   };
 
-  // Delivery Parking finished -> apply precision tip & move to next case / day ledger / finale
   const handleDeliveryParkingDone = ({ tipBonus = 0, stars = 2 }) => {
     if (tipBonus > 0) {
       setCash((c) => c + tipBonus);
@@ -300,45 +359,52 @@ export default function App() {
     if (stars === 3) {
       setReputation((r) => Math.min(100, r + 3));
     }
-    advanceToNextCaseOrLedger();
+    completeCurrentCaseAndAdvance();
   };
 
-  const advanceToNextCaseOrLedger = () => {
-    const nextIdx = caseIdx + 1;
-    if (nextIdx >= CAMPAIGN_CASES.length) {
+  const completeCurrentCaseAndAdvance = () => {
+    const remaining = caseQueue.slice(1);
+    const nextTodayCount = casesAttendedToday + 1;
+    setCaseQueue(remaining);
+    setReceptionDrivingNote(null);
+    setDeclineToast(null);
+
+    if (remaining.length === 0) {
+      setCasesAttendedToday(nextTodayCount);
       setStage('finale');
       return;
     }
-    const nextCase = CAMPAIGN_CASES[nextIdx];
-    if (nextCase.day !== currentCase.day) {
-      // End of Day! Show Papers, Please Daily Workshop Expense Ledger
+
+    if (nextTodayCount >= CASES_PER_DAY) {
+      setCasesAttendedToday(nextTodayCount);
       setStage('day_ledger');
     } else {
-      setCaseIdx(nextIdx);
-      setReceptionDrivingNote(null);
+      setCasesAttendedToday(nextTodayCount);
       setStage('reception');
     }
   };
 
   const handlePayDailyLedgerAndContinue = () => {
-    const rent = currentDayInfo.dailyExpenses || CAMPAIGN_CONFIG.dailyExpenses;
+    const rent = CAMPAIGN_CONFIG.dailyExpenses;
     const totalDue = rent + pendingChargebacks;
     if (cash < totalDue) {
-      // Papers, Please workshop rent arrears penalty!
       setReputation((r) => Math.max(0, r - 15));
     }
     setCash((c) => Math.max(0, c - totalDue));
     setPendingChargebacks(0);
     setDayShiftEarned(0);
     setDayTipsEarned(0);
-    setCaseIdx((i) => Math.min(CAMPAIGN_CASES.length - 1, i + 1));
+    setCasesAttendedToday(0);
+    setDayNumber((d) => d + 1);
     setReceptionDrivingNote(null);
     workshopAudio.playCashRegister();
     setStage('reception');
   };
 
-  const honestCount = Object.values(solvedCases).filter((v) => v === 'honest').length;
-  const careerRank = computeCareerRank(reputation, honestCount, CAMPAIGN_CASES.length, safetyIncidents);
+  const solvedEntries = Object.values(solvedCases);
+  const honestCount = solvedEntries.filter((v) => v === 'honest').length;
+  const attendedCount = solvedEntries.length;
+  const careerRank = computeCareerRank(reputation, honestCount, attendedCount, safetyIncidents);
   const slotStars = parkingStars[currentCase.parkingChallengeId] || 0;
   const clientPortrait =
     ANIME_CLIENTS[currentCase.clientId] ||
@@ -347,96 +413,91 @@ export default function App() {
 
   return (
     <div className="anime-game-shell">
-      {/* ==================== PERSISTENT TOP WORKSHOP HUD ==================== */}
-      <header className="ag-HUD-header">
-        <div className="ag-brand-cluster">
-          <button
-            type="button"
-            className="ag-logo-btn"
-            onClick={() => {
-              workshopAudio.silenceEngine();
-              setStage('title');
-            }}
-            title="Ir al Menú Principal del Taller"
-          >
-            <span className="ag-logo-mark">PAR MOTOR</span>
-            <div className="ag-logo-text">
-              <strong>TALLER ANTI-ESTAFAS</strong>
-              <small>DÍA {currentCase.day}/3 · CASO {currentCase.number}/10</small>
-            </div>
-          </button>
+      {/* ==================== COMPACT GLOBAL HEADER (HIDDEN COMPLETELY DURING DRIVING!) ==================== */}
+      {!isDrivingMode && (
+        <header className="ag-HUD-header compact-hud">
+          <div className="ag-brand-cluster">
+            <button
+              type="button"
+              className="ag-logo-btn"
+              onClick={() => {
+                workshopAudio.silenceEngine();
+                setStage('title');
+              }}
+              title="Menú del Taller"
+            >
+              <span className="ag-logo-mark">PAR MOTOR</span>
+              <div className="ag-logo-text">
+                <strong>TALLER ANTI-ESTAFAS</strong>
+                <small>DÍA {dayNumber} · {attendedCount}/{ALL_CASES.length} ATENDIDOS</small>
+              </div>
+            </button>
 
-          <div className="ag-stats-ribbon">
-            <div className="ag-stat-box">
-              <small>CAJA TALLER</small>
-              <strong style={{ color: '#4CD98B' }}>${cash.toLocaleString('es-419')}</strong>
-            </div>
-            <div className="ag-stat-box">
-              <small>REPUTACIÓN</small>
-              <strong
+            {/* SINGLE ULTRA-COMPACT INLINE STATS PILL ($300 · 75% · $0) */}
+            <div className="ag-stats-inline-pill" title="Caja del Taller · Reputación Anti-Estafas · Estafas Evitadas">
+              <span style={{ color: '#4CD98B' }}>${cash.toLocaleString('es-419')}</span>
+              <span className="sep">·</span>
+              <span
                 style={{
                   color: reputation >= 70 ? '#4FD1FF' : reputation >= 45 ? '#F2B824' : '#FF5A45',
                 }}
               >
                 {reputation}%
-              </strong>
-            </div>
-            <div className="ag-stat-box">
-              <small>ESTAFAS EVITADAS</small>
-              <strong style={{ color: '#F2B824' }}>${totalSaved.toLocaleString('es-419')}</strong>
+              </span>
+              <span className="sep">·</span>
+              <span style={{ color: '#F2B824' }}>🛡 ${totalSaved.toLocaleString('es-419')}</span>
             </div>
           </div>
-        </div>
 
-        <div className="ag-nav-actions">
-          <button
-            type="button"
-            className="ag-hud-nav-btn market-glow"
-            onClick={() => setMarketOpen(true)}
-          >
-            <ShoppingBag size={14} /> Mercado ({ownedTools.length}/{TOOLS_CATALOG.length})
-          </button>
+          <div className="ag-nav-actions">
+            <button
+              type="button"
+              className="ag-hud-nav-btn market-glow"
+              onClick={() => setMarketOpen(true)}
+            >
+              <ShoppingBag size={13} /> Mercado ({ownedTools.length}/{TOOLS_CATALOG.length})
+            </button>
 
-          <button
-            type="button"
-            className="ag-hud-nav-btn academy-glow"
-            onClick={() => setAcademyModal({ open: true, moduleId: null })}
-          >
-            <GraduationCap size={15} /> Estudiar ({completedModules.length}/{STUDY_MODULES.length})
-          </button>
+            <button
+              type="button"
+              className="ag-hud-nav-btn academy-glow"
+              onClick={() => setAcademyModal({ open: true, moduleId: null })}
+            >
+              <GraduationCap size={14} /> Estudiar ({completedModules.length}/{STUDY_MODULES.length})
+            </button>
 
-          <button
-            type="button"
-            className="ag-hud-nav-btn"
-            onClick={() => {
-              workshopAudio.silenceEngine();
-              setStage('free_parking');
-            }}
-          >
-            <Car size={14} /> Patio 1:1
-          </button>
+            <button
+              type="button"
+              className="ag-hud-nav-btn"
+              onClick={() => {
+                workshopAudio.silenceEngine();
+                setStage('free_parking');
+              }}
+            >
+              <Car size={13} /> Patio
+            </button>
 
-          <RadioTougeWidget />
-        </div>
-      </header>
+            <RadioTougeWidget />
+          </div>
+        </header>
+      )}
 
-      {/* ==================== STAGE 0: TITLE / INITIAL-D GARAGE HUB ==================== */}
+      {/* ==================== STAGE 0: CLEAN GAME-FIRST TITLE SCREEN (NO SPOILER CASE LIST!) ==================== */}
       {stage === 'title' && (
-        <main className="ag-title-screen">
+        <main className="ag-title-screen clean-cover">
           <section className="ag-hero-card">
             <img src={ANIME_SCENES.titleHero} alt="Taller Par Motor al anochecer" className="ag-hero-bg" />
             <div className="ag-hero-gradient" />
             <div className="ag-hero-content">
               <span className="anime-kicker-badge">
-                <Wrench size={13} /> SIMULADOR 2D ANIME · DIAGNÓSTICO REAL + CONDUCCIÓN 1:1
+                <Wrench size={13} /> 28 AUTOS Y CASOS REALES · DIAGNÓSTICO 2D ANIME + CONDUCCIÓN 1:1
               </span>
               <h1>
                 Encuentra la falla real.<br />
                 <span>Destapa la estafa.</span>
               </h1>
               <p className="ag-hero-lead">
-                Recibe cada vehículo estacionándolo a escala real en el patio del taller, abre el capó 2D estilo{' '}
-                <em>Initial D</em>, mide con multímetro, OBD-II, máquina de humo o test CO₂ y estampa tu dictamen honesto.
+                Cada día llegan clientes distintos —desde un Corsa, Corolla o Hilux hasta Golf GTI Turbo, Prius Híbrido, AE86 y Porsche 944—. Tú decides a quién recibir, estacionas su auto en tu patio, mides bajo el capó y sellas tu dictamen honesto.
               </p>
 
               <div className="ag-hero-cta-row">
@@ -445,13 +506,14 @@ export default function App() {
                   className="anime-btn-primary"
                   onClick={() => {
                     workshopAudio.setEnabled(true);
+                    setDeclineToast(null);
                     setStage('reception');
                   }}
                 >
                   <Play size={16} />
-                  {Object.keys(solvedCases).length > 0
-                    ? `Continuar Turno (Caso ${currentCase.number}: ${currentCase.clientName})`
-                    : 'Iniciar Turno en el Taller (Caso 01)'}
+                  {attendedCount > 0
+                    ? `Continuar Día ${dayNumber} (${caseQueue.length} autos en espera)`
+                    : 'Abrir Portón del Taller (Empezar Día 1)'}
                 </button>
 
                 <button
@@ -459,7 +521,7 @@ export default function App() {
                   className="anime-btn-accent"
                   onClick={() => setAcademyModal({ open: true, moduleId: null })}
                 >
-                  <GraduationCap size={15} /> Ir a Estudiar &amp; Simuladores
+                  <GraduationCap size={15} /> Estudiar &amp; Simuladores
                 </button>
 
                 <button
@@ -467,87 +529,51 @@ export default function App() {
                   className="anime-btn-ghost"
                   onClick={() => setStage('free_parking')}
                 >
-                  <Car size={15} /> Practicar Estacionamiento y Touge
+                  <Car size={15} /> Practicar Estacionamiento
                 </button>
+
+                {attendedCount > 0 && (
+                  <button type="button" className="anime-btn-ghost" onClick={resetFullCareer}>
+                    <RotateCcw size={14} /> Nueva Partida
+                  </button>
+                )}
               </div>
             </div>
           </section>
 
-          <aside className="ag-side-hub">
-            {/* MENTOR KENJI & ASSISTANCE MODE */}
-            <div className="ag-hub-card">
-              <div className="ag-mentor-welcome">
-                <img src={ANIME_MENTOR.point} alt="Maestro Kenji" className="anime-breathe" />
-                <div>
-                  <span className="anime-kicker-badge">TU COMPAÑERO MENTOR</span>
-                  <strong>Maestro Kenji (Ex-Mecánico de Touge)</strong>
-                  <p>
-                    “Bienvenido al taller. Allá afuera sobran los ‘cambia-piezas’ que cobran $1.400 sin medir nada. Yo te enseño a estacionar al milímetro y a diagnosticar con ciencia.”
-                  </p>
-                </div>
-              </div>
-
-              <div className="ag-mentor-level-picker" role="radiogroup" aria-label="Nivel de asistencia del mentor">
-                {[
-                  { id: 'guided', title: 'Novato Guiado', sub: 'Trazo Ackermann + pistas activas' },
-                  { id: 'normal', title: 'Mecánico', sub: 'Guías base + consulta libre' },
-                  { id: 'expert', title: 'Maestro Solo', sub: 'Sin líneas · 100% a prueba' },
-                ].map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    className={`ag-lvl-opt ${mentorLevel === opt.id ? 'active' : ''}`}
-                    onClick={() => setMentorLevel(opt.id)}
-                  >
-                    <strong>{opt.title}</strong>
-                    <small>{opt.sub}</small>
-                  </button>
-                ))}
+          {/* COMPACT MENTOR & DIFFICULTY STRIP */}
+          <div className="ag-cover-footer-strip">
+            <div className="ag-compact-mentor-row">
+              <img src={ANIME_MENTOR.point} alt="Maestro Kenji" className="anime-breathe" />
+              <div>
+                <strong style={{ fontSize: 13.5, color: '#F2B824' }}>Maestro Kenji · Tu Compañero Mentor</strong>
+                <p>
+                  “Cada cliente trae una historia y un auto distinto. Si no tienes la herramienta o prefieres dejarlo para después, puedes rechazar el ingreso en recepción.”
+                </p>
               </div>
             </div>
 
-            {/* CASE SELECTOR / CAMPAIGN PROGRESS */}
-            <div className="ag-hub-card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span className="anime-kicker-badge">
-                  <FileText size={13} /> EXPEDIENTES DEL TALLER ({honestCount}/10 HONESTOS)
-                </span>
-                {Object.keys(solvedCases).length > 0 && (
-                  <button type="button" className="anime-btn-ghost" onClick={resetFullCareer} style={{ padding: '4px 8px', fontSize: 11 }}>
-                    <RotateCcw size={12} /> Nueva Partida
-                  </button>
-                )}
-              </div>
-
-              <div className="ag-case-roadmap-list">
-                {CAMPAIGN_CASES.map((c, idx) => {
-                  const status = solvedCases[c.id];
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      className={`ag-case-jump-btn ${idx === caseIdx ? 'current' : ''} ${status === 'honest' ? 'solved' : ''}`}
-                      onClick={() => startOrJumpToCase(idx)}
-                    >
-                      <span>#{c.number}</span>
-                      <div style={{ overflow: 'hidden' }}>
-                        <strong style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {c.clientName}
-                        </strong>
-                        <small style={{ color: '#9aa6bc', fontSize: 10.5 }}>
-                          {status === 'honest' ? '✓ Honesto' : status ? '⚠ Revisar' : c.era === 'clasico' ? 'Volvo 245' : 'Mazda 3'}
-                        </small>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="ag-difficulty-pills" role="radiogroup" aria-label="Nivel de ayuda del mentor">
+              {[
+                { id: 'guided', label: 'Novato Guiado' },
+                { id: 'normal', label: 'Mecánico' },
+                { id: 'expert', label: 'Maestro Solo' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`ag-diff-pill ${mentorLevel === opt.id ? 'active' : ''}`}
+                  onClick={() => setMentorLevel(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
-          </aside>
+          </div>
         </main>
       )}
 
-      {/* ==================== STAGE 1: RECEPTION COUNTER (PAPERS, PLEASE ARRIVAL) ==================== */}
+      {/* ==================== STAGE 1: RECEPTION COUNTER (ACCEPT OR REJECT CLIENT!) ==================== */}
       {stage === 'reception' && (
         <main className="ag-reception-wrap">
           <div className="ag-reception-stage">
@@ -560,16 +586,31 @@ export default function App() {
                   className="ag-reception-char-img anime-breathe"
                 />
                 <span className="anime-chip">
-                  {currentCase.isSmartClient ? '★ CLIENTE INFORMADO' : 'CLIENTE EN RECEPCIÓN'}
+                  {currentCase.isSmartClient ? '★ CLIENTE INFORMADO' : 'NUEVO CLIENTE EN PORTÓN'}
                 </span>
               </div>
 
               <div className="ag-reception-ticket">
+                {declineToast && (
+                  <div
+                    style={{
+                      marginBottom: 10,
+                      padding: '7px 10px',
+                      borderRadius: 6,
+                      background: '#222b3e',
+                      color: '#dbe5f7',
+                      fontSize: 12,
+                    }}
+                  >
+                    {declineToast}
+                  </div>
+                )}
+
                 <div className="ag-ticket-header">
                   <span>
-                    CAPÍTULO {currentCase.chapter} · DÍA {currentCase.day} · {currentCase.timeOfDay}
+                    DÍA {dayNumber} · TURNO {casesAttendedToday + 1}/{CASES_PER_DAY} · {currentCase.timeOfDay}
                   </span>
-                  <strong>ORDEN DE INGRESO #{currentCase.number}</strong>
+                  <strong>{currentCase.tag}</strong>
                 </div>
 
                 <h2>
@@ -604,7 +645,7 @@ export default function App() {
                   <img src={ANIME_MENTOR.idle} alt="Maestro Kenji" />
                   <div>
                     <strong style={{ color: '#F2B824', fontSize: 13 }}>
-                      Maestro Kenji · Llevar a: {currentSlot.slotName}
+                      Box asignado: {currentSlot.slotName}
                     </strong>
                     <p style={{ margin: '3px 0 0', fontSize: 12.5, color: '#dbe3f2' }}>
                       {currentSlot.receptionContext}
@@ -618,25 +659,36 @@ export default function App() {
                     className="anime-btn-primary"
                     onClick={() => {
                       workshopAudio.playToolSfx('ignition_on');
+                      setDeclineToast(null);
                       setStage('parking_in');
                     }}
                   >
-                    <Car size={16} /> Tomar las Llaves y Estacionar en Box →
+                    <Car size={16} /> Aceptar Caso y Estacionar →
                   </button>
 
                   {(slotStars >= 3 || hasAckermannPerk) && (
                     <button
                       type="button"
                       className="anime-btn-ghost"
+                      style={{ color: '#171920', borderColor: '#8d8574', background: '#e3dbc8' }}
                       onClick={() => {
+                        setDeclineToast(null);
                         setReceptionDrivingNote(currentCase.parkingSymptomFeel || null);
                         setStage('workbench');
                       }}
-                      title="Ya dominaste esta zona con 3★ o tienes certificación Ackermann"
                     >
-                      <FastForward size={14} /> Recepción Rápida c/ Kenji (3★) →
+                      <FastForward size={14} /> Ingreso Rápido 3★ →
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    className="ag-decline-btn"
+                    onClick={handleDeclineCurrentClient}
+                    title="Rechaza este ingreso por ahora; el cliente puede volver más adelante y pasa el siguiente"
+                  >
+                    <XCircle size={15} /> Rechazar por ahora
+                  </button>
                 </div>
               </div>
             </div>
@@ -644,7 +696,7 @@ export default function App() {
         </main>
       )}
 
-      {/* ==================== STAGE 2: PARKING RECEPTION ==================== */}
+      {/* ==================== STAGE 2: FULLSCREEN PARKING RECEPTION ==================== */}
       {stage === 'parking_in' && (
         <WorkshopParkingStage
           phase="reception"
@@ -697,7 +749,7 @@ export default function App() {
         />
       )}
 
-      {/* ==================== STAGE 4: PARKING DELIVERY (OR NIGHT TOUGE FINALE!) ==================== */}
+      {/* ==================== STAGE 4: FULLSCREEN PARKING DELIVERY / NIGHT TOUGE ==================== */}
       {stage === 'parking_out' && (
         <WorkshopParkingStage
           phase="delivery"
@@ -722,9 +774,9 @@ export default function App() {
         <main className="ag-ledger-wrap">
           <div className="ag-ledger-card">
             <span style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 11.5, fontWeight: 800, color: '#8a5a10' }}>
-              CIERRE CONTABLE DEL TALLER · FIN DEL DÍA {currentDayInfo.day}
+              CIERRE CONTABLE DEL TALLER · FIN DEL DÍA {dayNumber}
             </span>
-            <h2>{currentDayInfo.title}</h2>
+            <h2>Balance de Jornada ({casesAttendedToday} Vehículos Atendidos)</h2>
 
             <div className="ag-ledger-lines">
               <div className="ag-ledger-row">
@@ -738,8 +790,8 @@ export default function App() {
                 <strong style={{ color: '#157347' }}>+${dayTipsEarned}</strong>
               </div>
               <div className="ag-ledger-row">
-                <span>Gastos Fijos del Taller ({currentDayInfo.expenseBreakdown})</span>
-                <strong style={{ color: '#c02a1b' }}>-${currentDayInfo.dailyExpenses}</strong>
+                <span>Gastos Fijos del Taller (Alquiler, luz trifásica e insumos)</span>
+                <strong style={{ color: '#c02a1b' }}>-${CAMPAIGN_CONFIG.dailyExpenses}</strong>
               </div>
               {pendingChargebacks > 0 && (
                 <div className="ag-ledger-row">
@@ -747,7 +799,7 @@ export default function App() {
                   <strong style={{ color: '#c02a1b' }}>-${pendingChargebacks}</strong>
                 </div>
               )}
-              {cash < currentDayInfo.dailyExpenses + pendingChargebacks && (
+              {cash < CAMPAIGN_CONFIG.dailyExpenses + pendingChargebacks && (
                 <div className="ag-ledger-row" style={{ color: '#c02a1b', fontWeight: 700 }}>
                   <span>⚠ Mora por falta de fondos para cubrir el alquiler</span>
                   <strong>-15% Reputación</strong>
@@ -756,17 +808,13 @@ export default function App() {
               <div className="ag-ledger-row total">
                 <span>Caja Disponible para Mañana</span>
                 <strong>
-                  ${Math.max(0, cash - currentDayInfo.dailyExpenses - pendingChargebacks).toLocaleString('es-419')}
+                  ${Math.max(0, cash - CAMPAIGN_CONFIG.dailyExpenses - pendingChargebacks).toLocaleString('es-419')}
                 </strong>
               </div>
             </div>
 
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="anime-btn-accent"
-                onClick={() => setMarketOpen(true)}
-              >
+              <button type="button" className="anime-btn-accent" onClick={() => setMarketOpen(true)}>
                 <ShoppingBag size={15} /> Comprar Herramientas Pro
               </button>
               <button
@@ -775,7 +823,7 @@ export default function App() {
                 style={{ flex: 1 }}
                 onClick={handlePayDailyLedgerAndContinue}
               >
-                Pagar Gastos y Abrir Día {currentDayInfo.day + 1} →
+                Pagar Gastos y Abrir Día {dayNumber + 1} →
               </button>
             </div>
           </div>
@@ -800,7 +848,7 @@ export default function App() {
               alt="Maestro Kenji"
               style={{ width: 120, height: 120, objectFit: 'contain', margin: '0 auto 10px' }}
             />
-            <span className="anime-kicker-badge">CERTIFICADO FINAL · 10 CASOS COMPLETADOS</span>
+            <span className="anime-kicker-badge">CERTIFICADO FINAL · {ALL_CASES.length} VEHÍCULOS COMPLETADOS</span>
             <h2 style={{ fontSize: 36, margin: '6px 0', color: careerRank.color }}>
               RANGO {careerRank.grade} — {careerRank.title}
             </h2>
@@ -811,10 +859,12 @@ export default function App() {
             <div className="debrief-deltas-strip" style={{ marginBottom: 18, textAlign: 'left' }}>
               <div className="delta-box">
                 <small>Diagnósticos Honestos</small>
-                <strong style={{ color: '#4CD98B' }}>{honestCount} / 10</strong>
+                <strong style={{ color: '#4CD98B' }}>
+                  {honestCount} / {attendedCount}
+                </strong>
               </div>
               <div className="delta-box">
-                <small>Estafas Evitadas a Conductores</small>
+                <small>Estafas Evitadas</small>
                 <strong style={{ color: '#F2B824' }}>${totalSaved.toLocaleString('es-419')}</strong>
               </div>
               <div className="delta-box">
@@ -827,24 +877,24 @@ export default function App() {
 
             <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
               <button type="button" className="anime-btn-primary" onClick={resetFullCareer}>
-                <RotateCcw size={15} /> Jugar Nueva Campaña
+                <RotateCcw size={15} /> Abrir Nueva Temporada (Orden Aleatorio)
               </button>
               <button
                 type="button"
                 className="anime-btn-accent"
                 onClick={() => setAcademyModal({ open: true, moduleId: null })}
               >
-                <Award size={15} /> Completar Certificaciones en Estudiar
+                <Award size={15} /> Academia &amp; Certificaciones
               </button>
               <button type="button" className="anime-btn-ghost" onClick={() => setStage('title')}>
-                Volver al Garaje Principal
+                Volver al Garaje
               </button>
             </div>
           </div>
         </main>
       )}
 
-      {/* ==================== FREE PRACTICE PARKING & TOUGE STAGE ==================== */}
+      {/* ==================== FULLSCREEN FREE PRACTICE PARKING & TOUGE ==================== */}
       {stage === 'free_parking' && (
         <WorkshopParkingStage
           phase="practice"

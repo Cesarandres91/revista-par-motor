@@ -7,6 +7,8 @@ export const ANIME_BAYS = {
   volvo: '/anime/bays/volvo_245_bay.webp',
   mazda: '/anime/bays/mazda_3_bay.webp',
   chassis: '/anime/bays/chassis_bay.webp',
+  turbo: '/anime/bays/turbo_bay.webp',
+  compact: '/anime/bays/compact_bay.webp',
 };
 
 export const ANIME_SCENES = {

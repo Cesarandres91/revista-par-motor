@@ -2944,3 +2944,266 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================================
+ * MOBILE-FIRST COMPACT HEADER, FULLSCREEN DRIVING & PAPERS-PLEASE QUEUE POLISH
+ * ============================================================================ */
+
+.ag-HUD-header.compact-hud {
+  padding: 6px 12px;
+  gap: 8px;
+}
+
+.ag-stats-inline-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--ag-panel);
+  border: 1px solid var(--ag-border);
+  font-family: var(--f-mono, monospace);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.ag-stats-inline-pill .sep {
+  color: #4b5875;
+}
+
+.touge-radio-compact-wrap {
+  position: relative;
+}
+
+.touge-single-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid #374663;
+  background: #171e2d;
+  color: var(--ag-muted);
+  font-family: var(--f-mono, monospace);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.touge-single-btn.on {
+  border-color: var(--ag-green);
+  color: var(--ag-green);
+  background: rgba(76, 217, 139, 0.14);
+}
+
+.touge-drawer-now {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: #0a0d15;
+  border: 1px solid #222e45;
+  margin-bottom: 9px;
+}
+
+.touge-drawer-transport {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+/* FULL-SCREEN DRIVING MODE (Zero global header, ultra-slim 44px bar!) */
+.ws-parking-stage-root.fullscreen-drive {
+  height: 100dvh;
+  min-height: 100dvh;
+}
+
+.ws-parking-topbar.slim-drive-bar {
+  padding: 5px 8px;
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-height: 44px;
+}
+
+.slim-icon-btn {
+  padding: 5px 8px;
+}
+
+.slim-assist-btn {
+  padding: 5px 8px;
+  font-size: 11.5px;
+}
+
+.ws-practice-substrip {
+  padding: 4px 8px;
+  background: #0e131e;
+  border-bottom: 1px solid var(--ag-border);
+  overflow-x: auto;
+}
+
+/* NON-INVASIVE 1-LINE AUTO-FADING SYMPTOM PILL */
+.ws-micro-symptom-pill {
+  position: absolute;
+  top: 118px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 14;
+  background: rgba(20, 16, 10, 0.9);
+  border: 1px solid var(--ag-amber);
+  color: #ffe29e;
+  padding: 4px 12px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: animeSlideIn 0.18s ease-out;
+}
+
+.ws-arrival-symptom-card {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(242, 184, 36, 0.13);
+  border: 1px solid var(--ag-amber);
+  color: #ffe6aa;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  text-align: left;
+  font-size: 12.5px;
+}
+
+.ws-arrival-symptom-card p {
+  margin: 3px 0 0;
+  color: #f3ece0;
+  line-height: 1.4;
+}
+
+/* CLEAN GAME-FIRST TITLE SCREEN (NO SPOILER CASE LIST!) */
+.ag-title-screen.clean-cover {
+  grid-template-columns: 1fr;
+  max-width: 960px;
+  padding: 16px 14px 28px;
+  gap: 14px;
+}
+
+.ag-cover-footer-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--ag-panel);
+  border: 2px solid var(--ag-border);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.ag-compact-mentor-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 520px;
+}
+
+.ag-compact-mentor-row img {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1.5px solid var(--ag-amber);
+  background: #0d121d;
+  flex-shrink: 0;
+}
+
+.ag-compact-mentor-row p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #cfd8ea;
+}
+
+.ag-difficulty-pills {
+  display: inline-flex;
+  gap: 5px;
+  background: #0e131e;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--ag-border);
+}
+
+.ag-diff-pill {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ag-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.ag-diff-pill.active {
+  background: var(--ag-amber);
+  color: #11141c;
+}
+
+.ag-decline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 7px;
+  border: 2px solid #8a2a22;
+  background: rgba(138, 42, 34, 0.14);
+  color: #8a1f14;
+  font-weight: 800;
+  font-size: 13px;
+}
+
+.ag-decline-btn:hover {
+  background: rgba(138, 42, 34, 0.24);
+}
+
+@media (max-width: 680px) {
+  .ag-HUD-header.compact-hud {
+    padding: 5px 8px;
+    gap: 5px;
+  }
+
+  .ag-logo-text {
+    display: none;
+  }
+
+  .ag-hud-nav-btn {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+
+  .ws-parking-topbar.slim-drive-bar .ws-phase-tag {
+    display: none;
+  }
+
+  .ws-parking-topbar.slim-drive-bar .ws-slot-title {
+    font-size: 11.5px;
+    max-width: 118px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .kenji-parking-card {
+    max-width: calc(100vw - 140px);
+    padding: 4px 7px;
+  }
+
+  .kenji-mini-portrait {
+    width: 36px;
+    height: 36px;
+  }
+}
+

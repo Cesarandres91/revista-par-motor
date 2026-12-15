@@ -17,6 +17,7 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react';
+import RadioTougeWidget from './RadioTougeWidget';
 import {
   PARKING_CHALLENGES,
   PARKING_VEHICLES,
@@ -76,7 +77,11 @@ export default function WorkshopParkingStage({
   const [camFollow, setCamFollow] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 760 : false));
   const [showGuides, setShowGuides] = useState(mentorLevel !== 'expert');
   const [showIdealLine, setShowIdealLine] = useState(mentorLevel === 'guided' || hasAckermannPerk);
-  const [mentorAskOpen, setMentorAskOpen] = useState(mentorLevel !== 'expert');
+  // Start Kenji collapsed on phones so the parking map is 100% unobstructed from frame 1!
+  const [mentorAskOpen, setMentorAskOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 760 && mentorLevel !== 'expert' : false,
+  );
+  const [symptomPillVisible, setSymptomPillVisible] = useState(false);
 
   const [gearUI, setGearUI] = useState('R');
   const [steerDegUI, setSteerDegUI] = useState(0);
@@ -558,8 +563,12 @@ export default function WorkshopParkingStage({
 
       if (Math.abs(s.v) > 0.25 && !s.startedDriving) {
         s.startedDriving = true;
-        if (!symptomLogged && symptomFeel?.text) {
+        // Auto-collapse Maestro Kenji bubble the instant the player starts moving!
+        setMentorAskOpen(false);
+        if (isReception && !symptomLogged && symptomFeel?.text) {
           setSymptomLogged(true);
+          setSymptomPillVisible(true);
+          setTimeout(() => setSymptomPillVisible(false), 2600);
         }
       }
       if (s.startedDriving && !s.won) s.elapsed += dt;
@@ -951,27 +960,23 @@ export default function WorkshopParkingStage({
   };
 
   return (
-    <div className="ws-parking-stage-root">
-      {/* TOP BAR */}
-      <header className="ws-parking-topbar">
+    <div className="ws-parking-stage-root fullscreen-drive">
+      {/* ULTRA-SLIM SINGLE-ROW DRIVING TOPBAR (Recovers >2x map height on mobile!) */}
+      <header className="ws-parking-topbar slim-drive-bar">
         <div className="ws-parking-topbar-left">
           {onBack && (
-            <button type="button" className="anime-btn-ghost" onClick={onBack}>
-              <ArrowLeft size={15} /> {isPractice ? 'Volver al Taller' : 'Mostrador'}
+            <button type="button" className="anime-btn-ghost slim-icon-btn" onClick={onBack} title="Volver">
+              <ArrowLeft size={15} />
             </button>
           )}
 
           <div className="ws-phase-pill-wrap">
             <span className={`ws-phase-tag phase-${phase}`}>
-              {isReception
-                ? '1 · RECEPCIÓN EN PATIO'
-                : isDelivery
-                  ? '4 · ENTREGA AL CLIENTE'
-                  : 'ACADEMIA PRÁCTICA · 1:1'}
+              {isReception ? 'RECEPCIÓN' : isDelivery ? 'ENTREGA' : 'PRÁCTICA'}
             </span>
             <strong className="ws-slot-title">
-              {slotInfo?.slotName || activeChallenge.title}
-              {clientName ? ` · ${clientName}` : ''}
+              {clientName ? `${clientName} · ` : ''}
+              {activeVehicle.shortName}
             </strong>
           </div>
 
@@ -982,83 +987,32 @@ export default function WorkshopParkingStage({
                 className={mode === 'parking' ? 'active' : ''}
                 onClick={() => setMode('parking')}
               >
-                <Car size={13} /> Boxes ({PARKING_CHALLENGES.length})
+                <Car size={13} /> Boxes
               </button>
               <button
                 type="button"
                 className={mode === 'curves' ? 'active' : ''}
                 onClick={() => setMode('curves')}
               >
-                <Flag size={13} /> Touge (3)
+                <Flag size={13} /> Touge
               </button>
             </div>
           )}
         </div>
 
-        {/* PRACTICE LEVEL SELECTOR OR FAST DELIVERY BUTTON */}
-        <div className="ws-parking-topbar-center">
-          {isPractice ? (
-            <div className="game-level-strip">
-              {mode === 'parking'
-                ? PARKING_CHALLENGES.map((ch, idx) => (
-                    <button
-                      key={ch.id}
-                      type="button"
-                      className={`game-lvl-pill ${idx === practiceIdx ? 'active' : ''} ${parkingStars[ch.id] ? 'done' : ''}`}
-                      onClick={() => setPracticeIdx(idx)}
-                    >
-                      <span>{ch.number}</span> {ch.shortTitle}
-                      {parkingStars[ch.id] ? <em>{'★'.repeat(parkingStars[ch.id])}</em> : null}
-                    </button>
-                  ))
-                : CORNERING_TRACKS.map((tr, idx) => (
-                    <button
-                      key={tr.id}
-                      type="button"
-                      className={`game-lvl-pill ${idx === curveIdx ? 'active' : ''} ${curveStars[tr.id] ? 'done' : ''}`}
-                      onClick={() => setCurveIdx(idx)}
-                    >
-                      <span>{tr.number}</span> {tr.shortTitle}
-                      {curveStars[tr.id] ? <em>{'★'.repeat(curveStars[tr.id])}</em> : null}
-                    </button>
-                  ))}
-            </div>
-          ) : (
-            <div className="ws-QuickActions-strip">
-              {isDelivery && !hud.won && (
-                <button
-                  type="button"
-                  className={canFastDeliver ? 'anime-btn-accent fast-deliver-btn' : 'anime-btn-ghost fast-deliver-btn'}
-                  onClick={() => handleFinishShiftManeuver(canFastDeliver, !canFastDeliver)}
-                  title={
-                    canFastDeliver
-                      ? 'Ya dominaste este box con 3★ o tienes certificación Ackermann'
-                      : 'Kenji entrega el vehículo directo (sin bono de propina) o condúcelo tú para ganar hasta +$30 y +3% Rep'
-                  }
-                >
-                  <FastForward size={14} />
-                  {canFastDeliver
-                    ? 'Entrega Rápida c/ Kenji (3★ Dominado)'
-                    : mode === 'curves'
-                      ? 'Saltar Tramo Touge (Sin propina)'
-                      : 'Entrega Directa c/ Kenji (Sin propina)'}
-                </button>
-              )}
-              {isReception && !hud.won && (hud.bumps >= 2 || mentorLevel === 'guided') && (
-                <button
-                  type="button"
-                  className="anime-btn-ghost rescue-btn"
-                  onClick={() => handleFinishShiftManeuver(false, true)}
-                  title="Kenji toma el volante para que no te trabes y avances al diagnóstico"
-                >
-                  <HelpCircle size={13} /> Que Kenji lo meta al box
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
         <div className="ws-parking-topbar-right">
+          {!isPractice && !hud.won && (isDelivery || hud.bumps >= 2 || mentorLevel === 'guided') && (
+            <button
+              type="button"
+              className={canFastDeliver ? 'anime-btn-accent slim-assist-btn' : 'anime-btn-ghost slim-assist-btn'}
+              onClick={() => handleFinishShiftManeuver(canFastDeliver, !canFastDeliver)}
+              title={isReception ? 'Que Kenji meta el auto al box' : 'Entrega asistida con Kenji'}
+            >
+              {isDelivery ? <FastForward size={13} /> : <HelpCircle size={13} />}
+              <span>{isReception ? 'Kenji' : canFastDeliver ? 'Rápida 3★' : 'Kenji'}</span>
+            </button>
+          )}
+
           {isPractice && (
             <select
               className="game-car-select"
@@ -1080,7 +1034,7 @@ export default function WorkshopParkingStage({
                 type="button"
                 className={`game-icon-btn keep-label ${showIdealLine ? 'active' : ''}`}
                 onClick={() => setShowIdealLine((v) => !v)}
-                title="Mostrar u ocultar trazada Ackermann paso a paso"
+                title="Mostrar u ocultar trazada Ackermann"
               >
                 <Route size={14} /> <span>Trazo</span>
               </button>
@@ -1088,9 +1042,9 @@ export default function WorkshopParkingStage({
                 type="button"
                 className={`game-icon-btn ${camFollow ? 'active' : ''}`}
                 onClick={() => setCamFollow((c) => !c)}
-                title="Alternar Zoom de seguimiento o Mapa completo"
+                title="Alternar Zoom / Mapa completo"
               >
-                <Camera size={14} /> <span>{camFollow ? 'Zoom' : 'Mapa'}</span>
+                <Camera size={14} />
               </button>
             </>
           )}
@@ -1107,8 +1061,41 @@ export default function WorkshopParkingStage({
           <button type="button" className="game-icon-btn" onClick={resetRun} title="Reiniciar maniobra (X)">
             <RotateCcw size={14} />
           </button>
+
+          <RadioTougeWidget iconOnly />
         </div>
       </header>
+
+      {/* PRACTICE LEVEL STRIP (Only in Free Practice mode) */}
+      {isPractice && (
+        <div className="ws-practice-substrip">
+          <div className="game-level-strip">
+            {mode === 'parking'
+              ? PARKING_CHALLENGES.map((ch, idx) => (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    className={`game-lvl-pill ${idx === practiceIdx ? 'active' : ''} ${parkingStars[ch.id] ? 'done' : ''}`}
+                    onClick={() => setPracticeIdx(idx)}
+                  >
+                    <span>{ch.number}</span> {ch.shortTitle}
+                    {parkingStars[ch.id] ? <em>{'★'.repeat(parkingStars[ch.id])}</em> : null}
+                  </button>
+                ))
+              : CORNERING_TRACKS.map((tr, idx) => (
+                  <button
+                    key={tr.id}
+                    type="button"
+                    className={`game-lvl-pill ${idx === curveIdx ? 'active' : ''} ${curveStars[tr.id] ? 'done' : ''}`}
+                    onClick={() => setCurveIdx(idx)}
+                  >
+                    <span>{tr.number}</span> {tr.shortTitle}
+                    {curveStars[tr.id] ? <em>{'★'.repeat(curveStars[tr.id])}</em> : null}
+                  </button>
+                ))}
+          </div>
+        </div>
+      )}
 
       {/* CANVAS VIEWPORT */}
       <div ref={stageRef} className="game-viewport">
@@ -1194,21 +1181,11 @@ export default function WorkshopParkingStage({
           </div>
         </div>
 
-        {/* REAL SYMPTOM NOTICE BANNER WHILE DRIVING ON RECEPTION / DELIVERY */}
-        {isReception && symptomFeel?.text && symptomLogged && !hud.won && (
-          <div className="ws-driving-symptom-toast" role="status">
-            <AlertTriangle size={15} />
-            <span>
-              <strong>Pista sentida al volante:</strong> {symptomFeel.text} <em>(Anotado en tu orden)</em>
-            </span>
-          </div>
-        )}
-        {isDelivery && !hud.won && (
-          <div className="ws-driving-symptom-toast repaired" role="status">
-            <CheckCircle2 size={15} />
-            <span>
-              <strong>Auto verificado:</strong> Ralentí, frenos y dirección responden limpios. Estaciónalo sin roces para propina extra.
-            </span>
+        {/* TINY 1-LINE AUTO-FADING PILL (NEVER OBSTRUCTS THE PARKING MAP!) */}
+        {isReception && symptomPillVisible && !hud.won && (
+          <div className="ws-micro-symptom-pill" role="status">
+            <AlertTriangle size={13} />
+            <span>Pista al volante anotada en la orden</span>
           </div>
         )}
 
@@ -1268,6 +1245,16 @@ export default function WorkshopParkingStage({
                   <span>
                     Salida: <strong>{hud.won.exitKmh} km/h</strong>
                   </span>
+                </div>
+              )}
+
+              {!isPractice && isReception && symptomFeel?.text && (
+                <div className="ws-arrival-symptom-card">
+                  <AlertTriangle size={15} />
+                  <div>
+                    <strong>Pista sentida al volante (anotada en tu libreta):</strong>
+                    <p>{symptomFeel.text}</p>
+                  </div>
                 </div>
               )}
 
