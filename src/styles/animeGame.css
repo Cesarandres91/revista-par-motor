@@ -3173,6 +3173,152 @@
   background: rgba(138, 42, 34, 0.24);
 }
 
+.ag-decline-btn.cost-penalty {
+  border-color: #c93a28;
+  background: rgba(201, 58, 40, 0.2);
+  color: #9e1b0f;
+}
+
+/* WORKBENCH QUICK WINS: POCKET REFERENCE MANUAL + OFICIO MODE + PROOF REMINDER */
+.wb-bar-right-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wb-manual-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1.5px solid rgba(79, 209, 255, 0.45);
+  background: rgba(17, 29, 44, 0.9);
+  color: #8ee2ff;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.wb-manual-toggle-btn:hover,
+.wb-manual-toggle-btn.active {
+  background: #4fd1ff;
+  border-color: #4fd1ff;
+  color: #0b111b;
+}
+
+.wb-reference-manual {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 2px solid rgba(79, 209, 255, 0.42);
+  background: linear-gradient(180deg, #101928 0%, #0b111c 100%);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+}
+
+.wb-manual-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed rgba(79, 209, 255, 0.28);
+}
+
+.wb-manual-header strong {
+  display: block;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: #8ee2ff;
+  letter-spacing: 0.03em;
+}
+
+.wb-manual-header small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: #a7b4cc;
+}
+
+.wb-manual-close {
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e6edf8;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.wb-manual-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.wb-manual-card {
+  background: rgba(18, 26, 40, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.wb-manual-card h4 {
+  margin: 0 0 6px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: #f2b824;
+  text-transform: uppercase;
+}
+
+.wb-manual-card ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wb-manual-card li {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #c5d0e4;
+}
+
+.wb-manual-card li span {
+  color: #8ea0bf;
+}
+
+.wb-manual-card li strong {
+  color: #f2f6ff;
+}
+
+.wb-pt-tool-tag.oficio-tag {
+  color: #9bb0cf;
+  background: rgba(155, 176, 207, 0.12);
+  border-color: rgba(155, 176, 207, 0.28);
+}
+
+.pp-proof-reminder {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(79, 209, 255, 0.13);
+  border: 1px solid rgba(79, 209, 255, 0.4);
+  color: #bfefff;
+  font-size: 12px;
+  line-height: 1.35;
+  margin-bottom: 8px;
+}
+
 @media (max-width: 680px) {
   .ag-HUD-header.compact-hud {
     padding: 5px 8px;

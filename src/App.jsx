@@ -35,39 +35,103 @@ import { workshopAudio } from './utils/workshopAudio';
 
 const SAVE_KEY = 'par_motor_anime_game_v2';
 const CASES_PER_DAY = 3;
+const FREE_REJECTS_PER_DAY = 1;
+const EXTRA_REJECT_REP_PENALTY = 4;
 
 // Complete 28-case fleet (10 original flagship cases + 18 diverse everyday, turbo, hybrid, 4x4 & sport cars)
 const ALL_CASES = [...CAMPAIGN_CASES, ...EXTRA_VEHICLE_CASES];
 const CASE_BY_ID = Object.fromEntries(ALL_CASES.map((c) => [c.id, c]));
 const STARTER_TOOL_IDS = TOOLS_CATALOG.filter((t) => t.starter).map((t) => t.id);
 
+// 3-Tier learning curve keeping high brand/vehicle variety from Day 1
+const TIER_1_FUNDAMENTALS = [
+  'case-01-condensacion-volvo',
+  'case-23-homocinetica-swift',
+  'case-18-rele-bomba-v16',
+  'case-27-tensor-correa-clio',
+  'case-02-masa-arranque-volvo',
+  'case-04-rodamiento-curva-mazda',
+];
+
+const TIER_2_ELECTRONICS_TURBO = [
+  'case-11-iac-map-corsa',
+  'case-19-electroventilador-accent',
+  'case-03-vacio-p0171-mazda',
+  'case-12-ckp-caliente-corolla',
+  'case-13-diverter-boost-gti',
+  'case-14-intercooler-diesel-hilux',
+  'case-16-vtec-aceite-civic',
+  'case-21-death-wobble-ranger',
+  'case-20-correa-humeda-peugeot208',
+  'case-06-consumo-parasitario-mazda',
+  'case-08-misfire-cop-subida-mazda',
+  'case-24-egr-hollin-l200',
+];
+
+const TIER_3_MASTER_ANTI_SCAM = [
+  'case-15-prius-auxiliar-12v',
+  'case-25-admision-ccv-bmwe36',
+  'case-05-stromberg-pcv-m46-volvo',
+  'case-17-culata-real-wrx',
+  'case-07-precompra-antifraude-mazda',
+  'case-22-esclavo-embrague-ae86',
+  'case-09-falso-abs-viruta-mazda',
+  'case-26-convergencia-miata',
+  'case-28-rele-dme-porsche944',
+  'case-10-touge-nocturno-termostato-dot4',
+];
+
+const TIER_1_SET = new Set(TIER_1_FUNDAMENTALS);
+const TIER_2_SET = new Set(TIER_2_ELECTRONICS_TURBO);
+
+function getCaseTierInfo(caseId) {
+  if (TIER_1_SET.has(caseId)) {
+    return { tier: 1, label: 'NIVEL 1 · FUNDAMENTOS', color: '#4CD98B' };
+  }
+  if (TIER_2_SET.has(caseId)) {
+    return { tier: 2, label: 'NIVEL 2 · ELECTRÓNICA & TURBO', color: '#4FD1FF' };
+  }
+  return { tier: 3, label: 'NIVEL 3 · MAESTRO ANTI-ESTAFAS', color: '#F2B824' };
+}
+
+function getDailyExpensesForDay(dayNum) {
+  if (dayNum <= 1) return 120;
+  if (dayNum === 2) return 160;
+  if (dayNum === 3) return 210;
+  return 260;
+}
+
+function shuffleSlice(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
 /**
- * Builds an engaging, super-varied Papers, Please arrival queue so the player sees
- * a wide variety of car brands right from Day 1 (Corsa, Volvo 245, Corolla, Mazda 3,
- * Golf GTI Turbo, Hilux 4x4, Prius Hybrid, Civic VTEC, etc.) instead of repeating one model!
+ * Builds a 3-Tier progressive Papers, Please arrival queue:
+ * Tier 1 (Days 1–2): Fundamentals (visual, fluids, 12V, belts, chassis) with varied brands
+ * Tier 2 (Days 3–6): OBD-II, STFT, sensors, turbo, diesel 4x4 & electrical drains
+ * Tier 3 (Days 7–10): Hybrid, real head gasket, classics, pre-purchase & Night Touge finale
  */
 function buildVariedInitialQueue() {
-  const earlyVarietyIds = [
-    'case-11-iac-map-corsa',
-    'case-01-condensacion-volvo',
-    'case-12-ckp-caliente-corolla',
-    'case-13-diverter-boost-gti',
-    'case-14-intercooler-diesel-hilux',
-    'case-15-prius-auxiliar-12v',
-    'case-03-vacio-p0171-mazda',
-    'case-16-vtec-aceite-civic',
-    'case-17-culata-real-wrx',
-  ].filter((id) => Boolean(CASE_BY_ID[id]));
+  const t1 = TIER_1_FUNDAMENTALS.filter((id) => Boolean(CASE_BY_ID[id]));
+  const t2 = TIER_2_ELECTRONICS_TURBO.filter((id) => Boolean(CASE_BY_ID[id]));
+  const t3 = TIER_3_MASTER_ANTI_SCAM.filter((id) => Boolean(CASE_BY_ID[id]));
 
-  const earlySet = new Set(earlyVarietyIds);
-  const rest = ALL_CASES.map((c) => c.id).filter((id) => !earlySet.has(id));
+  // Keep iconic opener (#1 Volvo) and epic Night Touge finale (#28), lightly vary middle of each tier
+  const t1Ordered = t1.length > 1 ? [t1[0], ...shuffleSlice(t1.slice(1))] : t1;
+  const t2Ordered = shuffleSlice(t2);
+  const finaleId = 'case-10-touge-nocturno-termostato-dot4';
+  const t3Body = shuffleSlice(t3.filter((id) => id !== finaleId));
+  const t3Ordered = CASE_BY_ID[finaleId] ? [...t3Body, finaleId] : t3Body;
 
-  // Shuffle remaining cases lightly while keeping Case 10 / 28 Night Touge near the finale
-  for (let i = rest.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [rest[i], rest[j]] = [rest[j], rest[i]];
-  }
-  return [...earlyVarietyIds, ...rest];
+  const placed = new Set([...t1Ordered, ...t2Ordered, ...t3Ordered]);
+  const extras = ALL_CASES.map((c) => c.id).filter((id) => !placed.has(id));
+
+  return [...t1Ordered, ...t2Ordered, ...t3Ordered, ...extras];
 }
 
 function loadGameSave() {
@@ -130,6 +194,7 @@ export default function App() {
   const [dayNumber, setDayNumber] = useState(() => saved?.dayNumber ?? 1);
   const [casesAttendedToday, setCasesAttendedToday] = useState(() => saved?.casesAttendedToday ?? 0);
   const [deferredCount, setDeferredCount] = useState(() => saved?.deferredCount ?? 0);
+  const [freeRejectsUsedToday, setFreeRejectsUsedToday] = useState(() => saved?.freeRejectsUsedToday ?? 0);
 
   const [cash, setCash] = useState(() => saved?.cash ?? CAMPAIGN_CONFIG.startingCash);
   const [reputation, setReputation] = useState(() => saved?.reputation ?? CAMPAIGN_CONFIG.startingReputation);
@@ -158,6 +223,9 @@ export default function App() {
 
   const activeCaseId = caseQueue[0] || ALL_CASES[0].id;
   const currentCase = CASE_BY_ID[activeCaseId] || ALL_CASES[0];
+  const currentTierInfo = getCaseTierInfo(currentCase.id);
+  const currentDailyExpenses = getDailyExpensesForDay(dayNumber);
+  const hasFreeRejectLeft = freeRejectsUsedToday < FREE_REJECTS_PER_DAY;
   const currentSlot =
     WORKSHOP_PARKING_SLOTS.find((s) => s.id === currentCase.parkingChallengeId) ||
     WORKSHOP_PARKING_SLOTS[0];
@@ -180,6 +248,7 @@ export default function App() {
           dayNumber,
           casesAttendedToday,
           deferredCount,
+          freeRejectsUsedToday,
           cash,
           reputation,
           totalSaved,
@@ -203,6 +272,7 @@ export default function App() {
     dayNumber,
     casesAttendedToday,
     deferredCount,
+    freeRejectsUsedToday,
     cash,
     reputation,
     totalSaved,
@@ -270,6 +340,7 @@ export default function App() {
     setDayNumber(1);
     setCasesAttendedToday(0);
     setDeferredCount(0);
+    setFreeRejectsUsedToday(0);
     setCash(CAMPAIGN_CONFIG.startingCash);
     setReputation(CAMPAIGN_CONFIG.startingReputation);
     setTotalSaved(0);
@@ -306,9 +377,16 @@ export default function App() {
       next.splice(insertAt, 0, first);
       return next;
     });
+    const isExtraReject = freeRejectsUsedToday >= FREE_REJECTS_PER_DAY;
+    if (isExtraReject) {
+      setReputation((r) => Math.max(0, r - EXTRA_REJECT_REP_PENALTY));
+    }
+    setFreeRejectsUsedToday((n) => n + 1);
     setDeferredCount((n) => n + 1);
     setDeclineToast(
-      `Rechazaste por ahora a ${declinedName} (${declinedCar}). Puede volver más adelante; pasa el siguiente cliente.`,
+      isExtraReject
+        ? `Rechazaste a ${declinedName} (${declinedCar}). Ya usaste tu rechazo gratuito hoy: -${EXTRA_REJECT_REP_PENALTY}% Reputación por hacer esperar la fila.`
+        : `Usaste tu rechazo gratuito del día con ${declinedName} (${declinedCar}). Puede volver más adelante; los próximos rechazos hoy costarán -${EXTRA_REJECT_REP_PENALTY}% Reputación.`,
     );
   };
 
@@ -385,7 +463,7 @@ export default function App() {
   };
 
   const handlePayDailyLedgerAndContinue = () => {
-    const rent = CAMPAIGN_CONFIG.dailyExpenses;
+    const rent = currentDailyExpenses;
     const totalDue = rent + pendingChargebacks;
     if (cash < totalDue) {
       setReputation((r) => Math.max(0, r - 15));
@@ -395,6 +473,7 @@ export default function App() {
     setDayShiftEarned(0);
     setDayTipsEarned(0);
     setCasesAttendedToday(0);
+    setFreeRejectsUsedToday(0);
     setDayNumber((d) => d + 1);
     setReceptionDrivingNote(null);
     workshopAudio.playCashRegister();
@@ -610,7 +689,9 @@ export default function App() {
                   <span>
                     DÍA {dayNumber} · TURNO {casesAttendedToday + 1}/{CASES_PER_DAY} · {currentCase.timeOfDay}
                   </span>
-                  <strong>{currentCase.tag}</strong>
+                  <strong style={{ color: currentTierInfo.color === '#4CD98B' ? '#157347' : currentTierInfo.color === '#4FD1FF' ? '#0e5d7a' : '#8a5a10' }}>
+                    {currentTierInfo.label}
+                  </strong>
                 </div>
 
                 <h2>
@@ -683,11 +764,18 @@ export default function App() {
 
                   <button
                     type="button"
-                    className="ag-decline-btn"
+                    className={`ag-decline-btn ${!hasFreeRejectLeft ? 'cost-penalty' : ''}`}
                     onClick={handleDeclineCurrentClient}
-                    title="Rechaza este ingreso por ahora; el cliente puede volver más adelante y pasa el siguiente"
+                    title={
+                      hasFreeRejectLeft
+                        ? 'Tienes 1 rechazo gratuito por día; el cliente volverá más adelante'
+                        : `Ya usaste tu rechazo gratuito hoy: rechazar otro cliente cuesta -${EXTRA_REJECT_REP_PENALTY}% Reputación`
+                    }
                   >
-                    <XCircle size={15} /> Rechazar por ahora
+                    <XCircle size={15} />{' '}
+                    {hasFreeRejectLeft
+                      ? 'Rechazar (1 gratis hoy)'
+                      : `Rechazar (-${EXTRA_REJECT_REP_PENALTY}% Rep.)`}
                   </button>
                 </div>
               </div>
@@ -724,6 +812,8 @@ export default function App() {
       {stage === 'workbench' && (
         <WorkbenchDiagnosticStage
           currentCase={currentCase}
+          dayNumber={dayNumber}
+          tierInfo={currentTierInfo}
           toolsCatalog={TOOLS_CATALOG}
           ownedTools={ownedTools}
           unlockedPerks={unlockedPerks}
@@ -790,8 +880,8 @@ export default function App() {
                 <strong style={{ color: '#157347' }}>+${dayTipsEarned}</strong>
               </div>
               <div className="ag-ledger-row">
-                <span>Gastos Fijos del Taller (Alquiler, luz trifásica e insumos)</span>
-                <strong style={{ color: '#c02a1b' }}>-${CAMPAIGN_CONFIG.dailyExpenses}</strong>
+                <span>Gastos Fijos del Taller · Día {dayNumber} (Alquiler, luz trifásica e insumos)</span>
+                <strong style={{ color: '#c02a1b' }}>-${currentDailyExpenses}</strong>
               </div>
               {pendingChargebacks > 0 && (
                 <div className="ag-ledger-row">
@@ -799,16 +889,16 @@ export default function App() {
                   <strong style={{ color: '#c02a1b' }}>-${pendingChargebacks}</strong>
                 </div>
               )}
-              {cash < CAMPAIGN_CONFIG.dailyExpenses + pendingChargebacks && (
+              {cash < currentDailyExpenses + pendingChargebacks && (
                 <div className="ag-ledger-row" style={{ color: '#c02a1b', fontWeight: 700 }}>
                   <span>⚠ Mora por falta de fondos para cubrir el alquiler</span>
                   <strong>-15% Reputación</strong>
                 </div>
               )}
               <div className="ag-ledger-row total">
-                <span>Caja Disponible para Mañana</span>
+                <span>Caja Disponible para Mañana (próximo alquiler: ${getDailyExpensesForDay(dayNumber + 1)})</span>
                 <strong>
-                  ${Math.max(0, cash - CAMPAIGN_CONFIG.dailyExpenses - pendingChargebacks).toLocaleString('es-419')}
+                  ${Math.max(0, cash - currentDailyExpenses - pendingChargebacks).toLocaleString('es-419')}
                 </strong>
               </div>
             </div>

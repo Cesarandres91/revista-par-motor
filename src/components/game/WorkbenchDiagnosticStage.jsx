@@ -36,8 +36,79 @@ const TOOL_SFX_MAP = {
   torque_micrometer: 'torque',
 };
 
+const WRONG_TOOL_QUIPS = {
+  flashlight: '“¿Con la linterna sola? Sirve para ver grietas o fugas visuales, no para medir. Cambia de herramienta en el carro.”',
+  dipstick_fluids: '“La varilla y probador de fluidos son para aceite, refrigerante o DOT 4. Equipa el instrumento adecuado en tu carro.”',
+  multimeter: '“El multímetro mide voltios, caída de masa, ohmios y consumo en mA; aquí necesitas otra herramienta del carro.”',
+  obd_basic: '“El escáner lee códigos y sensores vía puerto DLC, no mide físicamente esta pieza. Elige otra herramienta.”',
+  obd_pro: '“El escáner Pro CAN es para telemetría y módulos, no para esta comprobación directa. Cambia de herramienta.”',
+  smoke_machine: '“La máquina de humo detecta fugas de vacío o admisión; aquí toca usar otra herramienta del carrito.”',
+  co2_tester: '“El test químico de CO₂ va sobre el vaso/radiador para buscar gases de culata, no en este punto.”',
+  lift_stands: '“Las torres y gato sirven para revisar chasis, holguras de ruedas y tren delantero bajo el auto.”',
+  torque_micrometer: '“El micrómetro y torquímetro miden alabeo, espesor y par mecánico; prueba con otra herramienta aquí.”',
+};
+
+const WORKSHOP_REFERENCE_MANUAL = [
+  {
+    id: 'elec',
+    title: '⚡ Eléctrico 12V & Masas',
+    items: [
+      ['Batería en reposo (OFF)', '12.4 – 12.7 V (< 12.0 V = descargada)'],
+      ['Voltaje en arranque (crank)', '≥ 9.6 V (si cae < 9 V, revisar batería o masa)'],
+      ['Alternador cargando (RUN)', '13.8 – 14.4 V'],
+      ['Caída de tensión en masa', '≤ 0.2 V (si > 0.5 V = trenza o borne sulfatado)'],
+      ['Consumo parásito (dormido)', '≤ 40 mA (0.04 A) tras 15 min cerrado'],
+    ],
+  },
+  {
+    id: 'obd',
+    title: '💨 Inyección, Vacío & Turbo (OBD-II)',
+    items: [
+      ['STFT / LTFT sano', '-8% a +8%'],
+      ['Fuga de vacío clásica', 'STFT > +15% en ralentí y baja cerca de 0% en crucero'],
+      ['Turbo (Boost real vs. pedido)', 'Tolerancia ±0.15 bar (P0299 = pérdida de presión)'],
+      ['Monitores OBD "NOT READY"', 'Alerta: borraron fallas recién antes de vender el auto'],
+    ],
+  },
+  {
+    id: 'thermal',
+    title: '🌡️ Térmico, Culata & Fluidos',
+    items: [
+      ['Temperatura de servicio', '88 – 95 °C (¡NUNCA abrir tapa presurizada > 60 °C!)'],
+      ['Test químico CO₂', 'AZUL = sano · AMARILLO/VERDE = gases de culata'],
+      ['Condensación vs. Culata', 'Vapor tenue en frío (< 10 °C) sin bajar nivel = normal'],
+      ['Frenos DOT 4 (humedad)', '> 3% agua = ebullición baja (Vapor Lock / pedal largo)'],
+    ],
+  },
+  {
+    id: 'chassis',
+    title: '🛞 Sensores, Chasis & Rodamientos',
+    items: [
+      ['Sensor CKP inductivo', '500 – 1.200 Ω (OL en caliente = bobina abierta)'],
+      ['Sensor ABS de rueda (WSS)', '0.8 – 2.0 kΩ (viruta metálica = lectura falsa)'],
+      ['Rodamiento en curva', 'Zumba al doblar IZQUIERDA → falla rueda DERECHA'],
+      ['Vibración solo al frenar', 'Discos alabeados (> 0.05 mm runout en micrómetro)'],
+    ],
+  },
+];
+
+function computeInitialTimeBudget(caseData, isGuided, extraTimePerk) {
+  const ptsCost = (caseData.inspectionPoints || []).reduce((sum, p) => sum + (p.timeCost || 5), 0);
+  const tightBase = Math.max(
+    24,
+    Math.min(
+      38,
+      Math.round(ptsCost * 0.82 + (caseData.obdConfig ? 5 : 0) + (caseData.roadTestConfig ? 7 : 0)),
+    ),
+  );
+  const modeBase = isGuided ? Math.min(46, tightBase + 8) : tightBase;
+  return modeBase + extraTimePerk;
+}
+
 export default function WorkbenchDiagnosticStage({
   currentCase,
+  dayNumber = 1,
+  tierInfo = null,
   toolsCatalog = [],
   ownedTools = [],
   unlockedPerks = [],
@@ -54,6 +125,7 @@ export default function WorkbenchDiagnosticStage({
   onVerdictResolved,
   onProceedAfterVerdict,
 }) {
+  const isGuided = mentorLevel === 'guided';
   const extraTimePerk = unlockedPerks.includes('perk_load_master') ? 5 : 0;
   const hasThermalEye = unlockedPerks.includes('perk_thermal_eye');
   const hasChassisPerk = unlockedPerks.includes('perk_chassis_pilot');
@@ -61,12 +133,18 @@ export default function WorkbenchDiagnosticStage({
   const hasTribologyBonus = unlockedPerks.includes('perk_tribology_shield');
   const hasOhmSpeed = unlockedPerks.includes('perk_ohm_detective');
 
+  const initialTimeBudget = useMemo(
+    () => computeInitialTimeBudget(currentCase, isGuided, extraTimePerk),
+    [currentCase, isGuided, extraTimePerk],
+  );
+
   const [ignition, setIgnition] = useState('OFF'); // 'OFF' | 'ON' | 'RUN'
   const [activeTab, setActiveTab] = useState('bay'); // 'bay' | 'obd' | 'road'
   const [equippedTool, setEquippedTool] = useState('flashlight');
   const [showRealPhoto, setShowRealPhoto] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
 
-  const [timeLeft, setTimeLeft] = useState(currentCase.timeBudget + extraTimePerk);
+  const [timeLeft, setTimeLeft] = useState(initialTimeBudget);
   const [overtimeFees, setOvertimeFees] = useState(0);
   const [inspectedIds, setInspectedIds] = useState([]);
   const [selectedProofIds, setSelectedProofIds] = useState([]);
@@ -93,10 +171,11 @@ export default function WorkbenchDiagnosticStage({
     setActiveTab('bay');
     setEquippedTool('flashlight');
     setShowRealPhoto(false);
-    setTimeLeft(currentCase.timeBudget + extraTimePerk);
+    setManualOpen(false);
+    setTimeLeft(initialTimeBudget);
     setOvertimeFees(0);
     setInspectedIds([]);
-    setSelectedProofIds(receptionNote ? ['driving-reception-clue'] : []);
+    setSelectedProofIds(isGuided && receptionNote ? ['driving-reception-clue'] : []);
     setLastFinding(null);
     setActiveFx(null);
     setToastMsg(null);
@@ -112,7 +191,7 @@ export default function WorkbenchDiagnosticStage({
     return () => {
       workshopAudio.silenceEngine();
     };
-  }, [currentCase, extraTimePerk, mentorLevel, hasCanAnalyst, receptionNote]);
+  }, [currentCase, initialTimeBudget, isGuided, mentorLevel, hasCanAnalyst, receptionNote]);
 
   // Live Engine & Road Test Sound Synthesis
   useEffect(() => {
@@ -209,8 +288,23 @@ export default function WorkbenchDiagnosticStage({
     } else {
       const ownedMatch = accepted.find((tId) => ownedTools.includes(tId));
       if (ownedMatch) {
-        toolToUse = ownedMatch;
-        setEquippedTool(ownedMatch);
+        if (isGuided) {
+          // In Novato Guiado, Maestro Kenji hands you the right tool automatically
+          toolToUse = ownedMatch;
+          setEquippedTool(ownedMatch);
+        } else {
+          // In Mecánico & Maestro Solo, the player must pick the right tool from the cart!
+          workshopAudio.playVoiceBlip('mentor');
+          setMentorMood('point');
+          const equippedObj = toolsCatalog.find((t) => t.id === equippedTool);
+          setToastMsg({
+            kind: 'warn',
+            text:
+              WRONG_TOOL_QUIPS[equippedTool] ||
+              `Maestro Kenji: «${equippedObj?.shortName || equippedTool} no sirve para este punto. Equipa la herramienta adecuada en tu carro.»`,
+          });
+          return;
+        }
       }
     }
 
@@ -251,7 +345,7 @@ export default function WorkbenchDiagnosticStage({
     setInspectedIds((prev) => [...prev, pt.id]);
     setLastFinding(pt);
 
-    if (pt.isKeyEvidence) {
+    if (pt.isKeyEvidence && isGuided) {
       setSelectedProofIds((prev) => (prev.includes(pt.id) ? prev : [...prev, pt.id]));
     }
 
@@ -310,7 +404,9 @@ export default function WorkbenchDiagnosticStage({
       isKeyEvidence: true,
     };
     setLastFinding(obdEv);
-    setSelectedProofIds((prev) => (prev.includes('obd-bench-clue') ? prev : [...prev, 'obd-bench-clue']));
+    if (isGuided) {
+      setSelectedProofIds((prev) => (prev.includes('obd-bench-clue') ? prev : [...prev, 'obd-bench-clue']));
+    }
     workshopAudio.playToolSfx('obd');
   };
 
@@ -320,7 +416,9 @@ export default function WorkbenchDiagnosticStage({
     consumeTimeOrOvertime(cost);
     setRoadUnlocked(true);
     setIgnition('RUN');
-    setSelectedProofIds((prev) => (prev.includes('road-bench-clue') ? prev : [...prev, 'road-bench-clue']));
+    if (isGuided) {
+      setSelectedProofIds((prev) => (prev.includes('road-bench-clue') ? prev : [...prev, 'road-bench-clue']));
+    }
     workshopAudio.playToolSfx('crank_start');
   };
 
@@ -409,7 +507,8 @@ export default function WorkbenchDiagnosticStage({
 
     const evidenceBonus = isCorrect && !blindGuess && keyProofsAttached >= 2 ? 25 : 0;
     const proForensicBonus = isCorrect && !blindGuess && hasProForensic ? 15 : 0;
-    const speedBonus = isCorrect && !blindGuess && timeLeft >= 22 ? 20 : 0;
+    const speedThreshold = Math.max(8, Math.round(initialTimeBudget * 0.35));
+    const speedBonus = isCorrect && !blindGuess && timeLeft >= speedThreshold ? 20 : 0;
     const tribologyBonus = isCorrect && !blindGuess && hasTribologyBonus ? 20 : 0;
 
     let totalCashDelta = 0;
@@ -543,21 +642,64 @@ export default function WorkbenchDiagnosticStage({
           ))}
         </div>
 
-        <div className={`wb-timer-pill ${timeLeft <= 10 ? 'urgent' : ''}`}>
-          <Clock size={14} />
-          <span>
-            {timeLeft > 0 ? (
-              <>
-                TIEMPO: <strong>{timeLeft}m</strong>
-              </>
-            ) : (
-              <>
-                HORAS EXTRA: <strong>-${overtimeFees}</strong>
-              </>
-            )}
-          </span>
+        <div className="wb-bar-right-cluster">
+          <button
+            type="button"
+            className={`wb-manual-toggle-btn ${manualOpen ? 'active' : ''}`}
+            onClick={() => {
+              setManualOpen((o) => !o);
+              workshopAudio.playToolSfx('flashlight');
+            }}
+            title="Abrir Manual de Valores Normales (12V, STFT, CO₂, sensores)"
+          >
+            <BookOpen size={13} /> {manualOpen ? 'Cerrar Manual' : 'Manual Valores'}
+          </button>
+
+          <div className={`wb-timer-pill ${timeLeft <= 10 ? 'urgent' : ''}`}>
+            <Clock size={14} />
+            <span>
+              {timeLeft > 0 ? (
+                <>
+                  TIEMPO: <strong>{timeLeft}m</strong>
+                </>
+              ) : (
+                <>
+                  HORAS EXTRA: <strong>-${overtimeFees}</strong>
+                </>
+              )}
+            </span>
+          </div>
         </div>
       </div>
+
+      {/* PAPERS, PLEASE POCKET REFERENCE MANUAL (NORMAL WORKSHOP SPECS) */}
+      {manualOpen && (
+        <section className="wb-reference-manual" aria-label="Manual de Valores Normales de Taller">
+          <div className="wb-manual-header">
+            <div>
+              <strong>📖 LIBRETA DE VALORES NORMALES · REFERENCIA RÁPIDA DE TALLER</strong>
+              <small>Compara tus mediciones reales contra norma para detectar estafas sin adivinar</small>
+            </div>
+            <button type="button" className="wb-manual-close" onClick={() => setManualOpen(false)}>
+              Ocultar ✕
+            </button>
+          </div>
+          <div className="wb-manual-grid">
+            {WORKSHOP_REFERENCE_MANUAL.map((sec) => (
+              <div key={sec.id} className="wb-manual-card">
+                <h4>{sec.title}</h4>
+                <ul>
+                  {sec.items.map(([k, v]) => (
+                    <li key={k}>
+                      <span>{k}:</span> <strong>{v}</strong>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* MAIN 2-COLUMN WORKBENCH GRID */}
       <div className="wb-main-grid">
@@ -566,7 +708,10 @@ export default function WorkbenchDiagnosticStage({
           <div className="wb-toolcart-strip">
             <div className="wb-toolcart-head">
               <span>
-                <Wrench size={13} /> TU CARRITO DE HERRAMIENTAS (Elige o toca un punto del vano):
+                <Wrench size={13} />{' '}
+                {isGuided
+                  ? 'TU CARRITO DE HERRAMIENTAS (Elige o toca un punto del vano):'
+                  : 'MODO OFICIO · Selecciona la herramienta correcta antes de medir:'}
               </span>
               <button type="button" className="wb-market-shortcut" onClick={onOpenMarket}>
                 <ShoppingBag size={12} /> Mercado Pro (+{toolsCatalog.length - ownedTools.length})
@@ -701,10 +846,10 @@ export default function WorkbenchDiagnosticStage({
                   currentCase.inspectionPoints.map((pt, idx) => {
                     const done = inspectedIds.includes(pt.id);
                     const accepted = pt.acceptedTools || [pt.requiredTool];
-                    // Never highlight danger traps in inviting yellow pulse!
-                    const matchesEquipped = !pt.danger && accepted.includes(equippedTool);
+                    // Never highlight danger traps in inviting yellow pulse; only highlight matching tool in Novato Guiado!
+                    const matchesEquipped = isGuided && !pt.danger && accepted.includes(equippedTool);
                     const playerOwnsAny = accepted.some((t) => ownedTools.includes(t));
-                    const showDangerSkull = (hasThermalEye || mentorLevel === 'guided') && pt.danger && !done;
+                    const showDangerSkull = (hasThermalEye || isGuided) && pt.danger && !done;
 
                     return (
                       <button
@@ -715,7 +860,11 @@ export default function WorkbenchDiagnosticStage({
                         } ${!done && !playerOwnsAny ? 'pro-locked' : ''} ${showDangerSkull ? 'danger-warn' : ''}`}
                         style={{ left: `${pt.x}%`, top: `${pt.y}%` }}
                         onClick={() => handleInspectPoint(pt)}
-                        title={`${pt.label} (${pt.requiredIgnition && pt.requiredIgnition !== 'ANY' ? `Llave ${pt.requiredIgnition} · ` : ''}-${pt.timeCost}m)`}
+                        title={
+                          isGuided
+                            ? `${pt.label} (${pt.requiredIgnition && pt.requiredIgnition !== 'ANY' ? `Llave ${pt.requiredIgnition} · ` : ''}-${pt.timeCost}m)`
+                            : `${pt.label} (-${pt.timeCost}m)`
+                        }
                       >
                         {done
                           ? pt.severity === 'ok'
@@ -785,12 +934,26 @@ export default function WorkbenchDiagnosticStage({
                     >
                       <div className="wb-point-btn-top">
                         <span className="wb-pt-num">#{idx + 1}</span>
-                        <span className="wb-pt-tool-tag">
-                          {!playerOwnsAny && <Lock size={10} />} {reqToolObj?.shortName || pt.requiredTool}
-                          {pt.requiredIgnition && pt.requiredIgnition !== 'ANY'
-                            ? ` · ${pt.requiredIgnition === 'ON_OR_RUN' ? 'ON/RUN' : pt.requiredIgnition}`
-                            : ''}
-                        </span>
+                        {isGuided ? (
+                          <span className="wb-pt-tool-tag">
+                            {!playerOwnsAny && <Lock size={10} />} {reqToolObj?.shortName || pt.requiredTool}
+                            {pt.requiredIgnition && pt.requiredIgnition !== 'ANY'
+                              ? ` · ${pt.requiredIgnition === 'ON_OR_RUN' ? 'ON/RUN' : pt.requiredIgnition}`
+                              : ''}
+                          </span>
+                        ) : (
+                          <span className="wb-pt-tool-tag oficio-tag">
+                            {!playerOwnsAny ? (
+                              <>
+                                <Lock size={10} /> Equipo Pro
+                              </>
+                            ) : done ? (
+                              '✓ Medido'
+                            ) : (
+                              'Elegir herramienta'
+                            )}
+                          </span>
+                        )}
                         <em className="wb-pt-cost">{done ? 'Ver nota' : `-${pt.timeCost}m`}</em>
                       </div>
                       <strong className="wb-pt-label">
@@ -998,7 +1161,10 @@ export default function WorkbenchDiagnosticStage({
 
             <div className="pp-client-speech">
               <div className="pp-ticket-meta">
-                <span>DÍA {currentCase.day} · {currentCase.timeOfDay}</span>
+                <span>
+                  DÍA {dayNumber} · {currentCase.timeOfDay}
+                  {tierInfo ? ` · ${tierInfo.label}` : ''}
+                </span>
                 <strong>{currentCase.title}</strong>
               </div>
               <h3>{currentCase.clientName}</h3>
@@ -1069,7 +1235,11 @@ export default function WorkbenchDiagnosticStage({
               <span>
                 <Stethoscope size={14} /> Evidencias Medidas ({collectedEvidence.length})
               </span>
-              <small>Adjunta ≥2 pruebas clave (+$25)</small>
+              <small>
+                {isGuided
+                  ? `Adjuntadas: ${selectedProofIds.length} (≥2 clave = +$25)`
+                  : `Tilda tus pruebas: ${selectedProofIds.length} marcadas (+$25)`}
+              </small>
             </div>
 
             {collectedEvidence.length === 0 ? (
@@ -1144,6 +1314,14 @@ export default function WorkbenchDiagnosticStage({
                     <AlertTriangle size={14} />
                     <span>
                       ¡No tomaste mediciones bajo el capó! Firmar a ciegas penaliza reputación y anula bonos de evidencia.
+                    </span>
+                  </div>
+                )}
+                {!isGuided && realMeasurementsCount > 0 && selectedProofIds.length === 0 && (
+                  <div className="pp-proof-reminder">
+                    <FileCheck2 size={14} />
+                    <span>
+                      Modo Oficio: marca arriba en <strong>Evidencias Medidas</strong> las pruebas que respaldan tu sello para cobrar el bono (+$25).
                     </span>
                   </div>
                 )}
