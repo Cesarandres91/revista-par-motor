@@ -33,12 +33,20 @@ const MUSIC_HEADROOM = 0.44;
  */
 export const RADIO_TRACKS = [
   {
+    id: 'master_of_this_lane',
+    title: 'Master of This Lane',
+    vibe: 'Tema Principal · Par Motor Anthem',
+    freq: '88.1 FM',
+    src: `${ASSET_BASE}/audio/music/master_of_this_lane.mp3`,
+    scene: 'title',
+  },
+  {
     id: 'breath_before_the_bell',
     title: 'Breath Before the Bell',
-    vibe: 'Lo-Fi Nocturno · Apertura & Mercado',
+    vibe: 'Lo-Fi Nocturno · Mercado & Taller',
     freq: '88.5 FM',
     src: `${ASSET_BASE}/audio/music/breath_before_the_bell.mp3`,
-    scene: 'title',
+    scene: 'market',
   },
   {
     id: 'harbor_streetlights',
@@ -92,15 +100,15 @@ export const RADIO_TRACKS = [
 
 /** Maps every scene key (plus aliases) to its default Radio Touge FM track ID. */
 const SCENE_TRACK_MAP = {
-  title: 'breath_before_the_bell',
-  menu: 'breath_before_the_bell',
-  market: 'breath_before_the_bell',
-  reception: 'harbor_streetlights',
-  workshop: 'harbor_streetlights',
-  parking: 'asphalt_kingdom',
-  workbench: 'asphalt_and_steel',
-  roadtest: 'before_the_clash',
-  rush: 'before_the_clash',
+  title: 'master_of_this_lane',
+  menu: 'master_of_this_lane',
+  market: 'master_of_this_lane',
+  reception: 'master_of_this_lane',
+  workshop: 'master_of_this_lane',
+  parking: 'master_of_this_lane',
+  workbench: 'master_of_this_lane',
+  roadtest: 'master_of_this_lane',
+  rush: 'master_of_this_lane',
   verdict: 'asphalt_standoff',
   verdict_tension: 'asphalt_standoff',
   academy: 'cold_canvas',
