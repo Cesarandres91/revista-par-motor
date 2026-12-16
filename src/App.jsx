@@ -39,7 +39,7 @@ const CASES_PER_DAY = 3;
 const FREE_REJECTS_PER_DAY = 1;
 const EXTRA_REJECT_REP_PENALTY = 4;
 
-// Complete 28-case fleet (10 original flagship cases + 18 diverse everyday, turbo, hybrid, 4x4 & sport cars)
+// Complete 33-case fleet (10 original flagship cases + 23 diverse everyday, turbo, hybrid, 4x4 & sport cars)
 const ALL_CASES = [...CAMPAIGN_CASES, ...EXTRA_VEHICLE_CASES];
 const CASE_BY_ID = Object.fromEntries(ALL_CASES.map((c) => [c.id, c]));
 const STARTER_TOOL_IDS = TOOLS_CATALOG.filter((t) => t.starter).map((t) => t.id);
@@ -52,6 +52,8 @@ const TIER_1_FUNDAMENTALS = [
   'case-27-tensor-correa-clio',
   'case-02-masa-arranque-volvo',
   'case-04-rodamiento-curva-mazda',
+  'case-30-bujia-cable-ignicion-gol',
+  'case-33-collarin-embrague-accent',
 ];
 
 const TIER_2_ELECTRONICS_TURBO = [
@@ -67,6 +69,8 @@ const TIER_2_ELECTRONICS_TURBO = [
   'case-06-consumo-parasitario-mazda',
   'case-08-misfire-cop-subida-mazda',
   'case-24-egr-hollin-l200',
+  'case-29-alternador-diodo-yaris',
+  'case-31-bomba-agua-sello-mazda',
 ];
 
 const TIER_3_MASTER_ANTI_SCAM = [
@@ -79,6 +83,7 @@ const TIER_3_MASTER_ANTI_SCAM = [
   'case-09-falso-abs-viruta-mazda',
   'case-26-convergencia-miata',
   'case-28-rele-dme-porsche944',
+  'case-32-disco-alabeado-vibracion-civic',
   'case-10-touge-nocturno-termostato-dot4',
 ];
 
@@ -191,7 +196,15 @@ export default function App() {
   // Core game state
   const [stage, setStage] = useState(() => saved?.stage || 'title');
   // stages: 'title' | 'reception' | 'parking_in' | 'workbench' | 'parking_out' | 'day_ledger' | 'finale' | 'free_parking'
-  const [caseQueue, setCaseQueue] = useState(() => saved?.caseQueue || buildVariedInitialQueue());
+  const [caseQueue, setCaseQueue] = useState(() => {
+    if (!saved?.caseQueue) return buildVariedInitialQueue();
+    const solvedMap = saved.solvedCases || {};
+    const inQueue = new Set(saved.caseQueue);
+    const newlyAdded = ALL_CASES.map((c) => c.id).filter(
+      (id) => !inQueue.has(id) && !solvedMap[id],
+    );
+    return newlyAdded.length ? [...saved.caseQueue, ...newlyAdded] : saved.caseQueue;
+  });
   const [dayNumber, setDayNumber] = useState(() => saved?.dayNumber ?? 1);
   const [casesAttendedToday, setCasesAttendedToday] = useState(() => saved?.casesAttendedToday ?? 0);
   const [deferredCount, setDeferredCount] = useState(() => saved?.deferredCount ?? 0);
@@ -205,6 +218,9 @@ export default function App() {
   );
   const [ownedUpgrades, setOwnedUpgrades] = useState(() => saved?.ownedUpgrades || []);
   const [completedModules, setCompletedModules] = useState(() => saved?.completedModules || []);
+  const [completedMentorClasses, setCompletedMentorClasses] = useState(
+    () => saved?.completedMentorClasses || [],
+  );
   const [unlockedPerks, setUnlockedPerks] = useState(() => saved?.unlockedPerks || []);
   const [solvedCases, setSolvedCases] = useState(() => saved?.solvedCases || {});
   const [parkingStars, setParkingStars] = useState(() => saved?.parkingStars || {});
@@ -221,7 +237,7 @@ export default function App() {
 
   // Global modals
   const [marketOpen, setMarketOpen] = useState(false);
-  const [academyModal, setAcademyModal] = useState({ open: false, moduleId: null });
+  const [academyModal, setAcademyModal] = useState({ open: false, moduleId: null, initialTab: null });
 
   const activeCaseId = caseQueue[0] || ALL_CASES[0].id;
   const currentCase = CASE_BY_ID[activeCaseId] || ALL_CASES[0];
@@ -259,6 +275,7 @@ export default function App() {
           ownedTools,
           ownedUpgrades,
           completedModules,
+          completedMentorClasses,
           unlockedPerks,
           solvedCases,
           parkingStars,
@@ -284,6 +301,7 @@ export default function App() {
     ownedTools,
     ownedUpgrades,
     completedModules,
+    completedMentorClasses,
     unlockedPerks,
     solvedCases,
     parkingStars,
@@ -553,9 +571,9 @@ export default function App() {
             <button
               type="button"
               className="ag-hud-nav-btn academy-glow"
-              onClick={() => setAcademyModal({ open: true, moduleId: null })}
+              onClick={() => setAcademyModal({ open: true, moduleId: null, initialTab: 'mentor-classes' })}
             >
-              <GraduationCap size={14} /> Estudiar ({completedModules.length}/{STUDY_MODULES.length})
+              <GraduationCap size={14} /> Clases &amp; Estudiar ({completedMentorClasses.length}/10)
             </button>
 
             <button
@@ -582,7 +600,7 @@ export default function App() {
             <div className="ag-hero-gradient" />
             <div className="ag-hero-content">
               <span className="anime-kicker-badge">
-                <Wrench size={13} /> 28 AUTOS Y CASOS REALES · DIAGNÓSTICO 2D ANIME + CONDUCCIÓN 1:1
+                <Wrench size={13} /> {ALL_CASES.length} AUTOS Y CASOS REALES · 12 ESTACIONAMIENTOS + MODO FANTASMA
               </span>
               <h1>
                 Encuentra la falla real.<br />
@@ -611,9 +629,9 @@ export default function App() {
                 <button
                   type="button"
                   className="anime-btn-accent"
-                  onClick={() => setAcademyModal({ open: true, moduleId: null })}
+                  onClick={() => setAcademyModal({ open: true, moduleId: null, initialTab: 'mentor-classes' })}
                 >
-                  <GraduationCap size={15} /> Estudiar &amp; Simuladores
+                  <GraduationCap size={15} /> Clases con el Mentor (10)
                 </button>
 
                 <button
@@ -621,7 +639,7 @@ export default function App() {
                   className="anime-btn-ghost"
                   onClick={() => setStage('free_parking')}
                 >
-                  <Car size={15} /> Practicar Estacionamiento
+                  <Car size={15} /> Estacionamiento + Ruta Fantasma
                 </button>
 
                 {attendedCount > 0 && (
@@ -1042,11 +1060,16 @@ export default function App() {
 
       <StudyAcademyModal
         isOpen={academyModal.open}
-        onClose={() => setAcademyModal({ open: false, moduleId: null })}
+        onClose={() => setAcademyModal({ open: false, moduleId: null, initialTab: null })}
         initialModuleId={academyModal.moduleId}
+        initialTab={academyModal.initialTab}
         studyModules={STUDY_MODULES}
         completedModules={completedModules}
         onCompleteModule={handleCompleteStudyModule}
+        completedMentorClasses={completedMentorClasses}
+        onCompleteMentorClass={(clsId) => {
+          setCompletedMentorClasses((prev) => (prev.includes(clsId) ? prev : [...prev, clsId]));
+        }}
         mentorSprites={ANIME_MENTOR}
         onOpenPracticeParking={() => setStage('free_parking')}
       />

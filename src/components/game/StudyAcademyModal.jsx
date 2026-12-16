@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Award,
   BookOpen,
   CheckCircle2,
+  ChevronRight,
   Cpu,
   GraduationCap,
   Layers,
+  MessageSquare,
   Play,
   ShieldCheck,
   Sliders,
@@ -16,6 +19,7 @@ import {
 import SimulatorsLab from '../SimulatorsLab';
 import PartsEncyclopedia from '../PartsEncyclopedia';
 import { GARAGE_COMPARISON, MAGAZINE_ROADMAP } from '../../data/magazinePlan';
+import { MENTOR_CLASSES } from '../../data/mentorClassesData';
 import { MISSING_PILLARS } from '../../data/missingPillars';
 import { MODERN_DRIVER_ESSENTIALS, SYMPTOM_CASES } from '../../data/symptomTranslator';
 import { workshopAudio } from '../../utils/workshopAudio';
@@ -29,13 +33,19 @@ export default function StudyAcademyModal({
   isOpen,
   onClose,
   initialModuleId = null,
+  initialTab = null,
   studyModules = [],
   completedModules = [],
   onCompleteModule,
+  completedMentorClasses = [],
+  onCompleteMentorClass,
   mentorSprites = {},
   onOpenPracticeParking,
 }) {
-  const [tab, setTab] = useState('certifications'); // 'certifications' | 'simulators' | 'atlas' | 'manual'
+  const [tab, setTab] = useState(initialTab || 'mentor-classes'); // 'mentor-classes' | 'certifications' | 'simulators' | 'atlas' | 'manual'
+  const [selectedClassId, setSelectedClassId] = useState(() => MENTOR_CLASSES[0]?.id || 'class-01-piston-biela');
+  const [classQuizAnswers, setClassQuizAnswers] = useState({});
+  const [justFinishedClassId, setJustFinishedClassId] = useState(null);
   const [selectedModId, setSelectedModId] = useState(
     () => initialModuleId || studyModules[0]?.id || 'four-stroke',
   );
@@ -45,13 +55,46 @@ export default function StudyAcademyModal({
   const [justCertifiedId, setJustCertifiedId] = useState(null);
 
   useEffect(() => {
-    if (isOpen && initialModuleId) {
+    if (!isOpen) return;
+    if (initialModuleId) {
       setTab('certifications');
       setSelectedModId(initialModuleId);
+    } else if (initialTab) {
+      setTab(initialTab);
     }
-  }, [isOpen, initialModuleId]);
+  }, [isOpen, initialModuleId, initialTab]);
 
   if (!isOpen) return null;
+
+  const activeClassIdx = Math.max(
+    0,
+    MENTOR_CLASSES.findIndex((c) => c.id === selectedClassId),
+  );
+  const activeClass = MENTOR_CLASSES[activeClassIdx] || MENTOR_CLASSES[0];
+  const isClassDone = activeClass ? completedMentorClasses.includes(activeClass.id) : false;
+
+  const handleClassAnswer = (qId, optIdx, correctIdx) => {
+    setClassQuizAnswers((prev) => {
+      const next = { ...prev, [qId]: optIdx };
+      if (optIdx === correctIdx) {
+        workshopAudio.playToolSfx('multimeter');
+      } else {
+        workshopAudio.playParkBeep(true);
+      }
+      if (activeClass) {
+        const allRight = activeClass.quiz.every((q) => {
+          const ans = q.id === qId ? optIdx : next[q.id];
+          return ans === q.correctIndex;
+        });
+        if (allRight && !completedMentorClasses.includes(activeClass.id)) {
+          workshopAudio.playCashRegister();
+          setJustFinishedClassId(activeClass.id);
+          onCompleteMentorClass?.(activeClass.id);
+        }
+      }
+      return next;
+    });
+  };
 
   const activeModule =
     studyModules.find((m) => m.id === selectedModId) || studyModules[0] || null;
@@ -95,6 +138,9 @@ export default function StudyAcademyModal({
 
           <div className="academy-header-right">
             <span className="academy-progress-pill">
+              <MessageSquare size={14} /> Clases Kenji: <strong>{completedMentorClasses.length}/{MENTOR_CLASSES.length}</strong>
+            </span>
+            <span className="academy-progress-pill">
               <Award size={14} /> Certificaciones: <strong>{completedModules.length}/{studyModules.length}</strong>
             </span>
             <button type="button" className="anime-close-btn" onClick={onClose} aria-label="Cerrar Academia">
@@ -108,11 +154,20 @@ export default function StudyAcademyModal({
           <button
             type="button"
             role="tab"
+            aria-selected={tab === 'mentor-classes'}
+            className={`academy-tab-btn ${tab === 'mentor-classes' ? 'active' : ''}`}
+            onClick={() => setTab('mentor-classes')}
+          >
+            <MessageSquare size={15} /> Clases con Kenji ({completedMentorClasses.length}/{MENTOR_CLASSES.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={tab === 'certifications'}
             className={`academy-tab-btn ${tab === 'certifications' ? 'active' : ''}`}
             onClick={() => setTab('certifications')}
           >
-            <Award size={15} /> 1. Certificaciones y Habilidades ({completedModules.length}/{studyModules.length})
+            <Award size={15} /> Certificaciones ({completedModules.length}/{studyModules.length})
           </button>
           <button
             type="button"
@@ -121,7 +176,7 @@ export default function StudyAcademyModal({
             className={`academy-tab-btn ${tab === 'simulators' ? 'active' : ''}`}
             onClick={() => setTab('simulators')}
           >
-            <Sliders size={15} /> 2. Laboratorio de 6 Simuladores Físicos
+            <Sliders size={15} /> 6 Simuladores Físicos
           </button>
           <button
             type="button"
@@ -130,7 +185,7 @@ export default function StudyAcademyModal({
             className={`academy-tab-btn ${tab === 'atlas' ? 'active' : ''}`}
             onClick={() => setTab('atlas')}
           >
-            <Wrench size={15} /> 3. Atlas Real de 36 Piezas
+            <Wrench size={15} /> Atlas de 36 Piezas
           </button>
           <button
             type="button"
@@ -139,11 +194,197 @@ export default function StudyAcademyModal({
             className={`academy-tab-btn ${tab === 'manual' ? 'active' : ''}`}
             onClick={() => setTab('manual')}
           >
-            <BookOpen size={15} /> 4. Manual Anti-Estafas &amp; Evolución
+            <BookOpen size={15} /> Manual Anti-Estafas
           </button>
         </nav>
 
         <div className="academy-scroll-body">
+          {/* TAB 0: 10 CLASES PRÁCTICAS CON EL MAESTRO KENJI */}
+          {tab === 'mentor-classes' && activeClass && (
+            <div className="academy-cert-grid">
+              <aside className="academy-module-list">
+                <div className="academy-kenji-banner">
+                  <img
+                    src={mentorSprites[activeClass.mentorMood] || mentorSprites.point || '/media/volvo-perfil.jpg'}
+                    alt="Maestro Kenji"
+                  />
+                  <div>
+                    <strong>Clases con el Maestro Kenji</strong>
+                    <p>
+                      “10 enseñanzas esenciales de mecánica real: qué hace cada pieza, cómo falla en la calle y cómo resolverlo cuando llega al taller.”
+                    </p>
+                  </div>
+                </div>
+
+                {MENTOR_CLASSES.map((cls) => {
+                  const done = completedMentorClasses.includes(cls.id);
+                  const active = cls.id === activeClass.id;
+                  return (
+                    <button
+                      key={cls.id}
+                      type="button"
+                      className={`academy-mod-item ${active ? 'active' : ''} ${done ? 'done' : ''}`}
+                      onClick={() => {
+                        setSelectedClassId(cls.id);
+                        setJustFinishedClassId(null);
+                      }}
+                    >
+                      <span className="mod-num">{done ? '✓' : cls.number}</span>
+                      <div className="mod-item-copy">
+                        <strong>{cls.title}</strong>
+                        <small>{cls.category} · 3 preguntas</small>
+                      </div>
+                    </button>
+                  );
+                })}
+              </aside>
+
+              <section className="academy-module-detail">
+                <div className="academy-mod-head">
+                  <div>
+                    <span className="anime-chip">
+                      CLASE {activeClass.number} / {MENTOR_CLASSES.length} · {activeClass.category.toUpperCase()}
+                    </span>
+                    <h3>{activeClass.title}</h3>
+                    <p>{activeClass.subtitle}</p>
+                  </div>
+
+                  {activeClassIdx < MENTOR_CLASSES.length - 1 && (
+                    <button
+                      type="button"
+                      className="anime-btn-accent"
+                      onClick={() => {
+                        setSelectedClassId(MENTOR_CLASSES[activeClassIdx + 1].id);
+                        setJustFinishedClassId(null);
+                      }}
+                    >
+                      Siguiente Clase <ChevronRight size={15} />
+                    </button>
+                  )}
+                </div>
+
+                {/* KENJI INTRO + REAL PART PHOTO */}
+                <div className="mentor-class-hero">
+                  <img
+                    src={activeClass.partPhoto}
+                    alt={activeClass.title}
+                    className="mentor-class-hero-img"
+                  />
+                  <div>
+                    <strong style={{ color: '#F2B824', fontSize: 13 }}>
+                      Maestro Kenji te explica:
+                    </strong>
+                    <p style={{ margin: '4px 0 0', fontSize: 13.5, color: '#edf2fc', lineHeight: 1.48 }}>
+                      {activeClass.kenjiIntro}
+                    </p>
+                    {activeClass.relatedCases?.length > 0 && (
+                      <div className="mentor-class-cases-strip">
+                        {activeClass.relatedCases.map((rc) => (
+                          <span key={rc} className="mentor-class-case-pill">
+                            Aplicable en: {rc}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* WHAT IT DOES + KEY PARTS + TYPICAL FAILURES */}
+                <div className="mentor-class-card" style={{ marginBottom: 12 }}>
+                  <h4>
+                    <Wrench size={15} /> ¿Qué hace esta parte en el auto?
+                  </h4>
+                  <p>{activeClass.whatItDoes}</p>
+                </div>
+
+                <div className="mentor-class-grid-cards">
+                  <div className="mentor-class-card">
+                    <h4>
+                      <Layers size={15} /> Partes clave que debes ubicar
+                    </h4>
+                    <ul>
+                      {activeClass.keyParts.map((kp, idx) => (
+                        <li key={idx}>{kp}</li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="mentor-class-card">
+                    <h4>
+                      <AlertTriangle size={15} /> Fallos típicos (día a día y taller)
+                    </h4>
+                    <ul>
+                      {activeClass.typicalFailures.map((tf, idx) => (
+                        <li key={idx}>{tf}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+
+                {/* KENJI GOLDEN RULE */}
+                <div className="mentor-class-rule-box">
+                  <img
+                    src={mentorSprites.proud || mentorSprites.idle || '/media/volvo-perfil.jpg'}
+                    alt="Consejo del Maestro Kenji"
+                  />
+                  <div>
+                    <strong>★ REGLA DE ORO DEL MAESTRO KENJI (APLICABLE EN CALLE Y TALLER)</strong>
+                    <p>{activeClass.kenjiRule}</p>
+                  </div>
+                </div>
+
+                {/* 3 INTERACTIVE QUESTIONS AFTER EACH LESSON */}
+                <div className="academy-quiz-box">
+                  <h4>
+                    <ShieldCheck size={16} /> Comprueba lo aprendido con Kenji (3 preguntas prácticas)
+                  </h4>
+                  {activeClass.quiz.map((q, qIdx) => {
+                    const picked = classQuizAnswers[q.id];
+                    const isCorrect = picked === q.correctIndex;
+                    return (
+                      <div key={q.id} className="academy-question-card">
+                        <p className="q-prompt">
+                          <strong>{qIdx + 1}.</strong> {q.question}
+                        </p>
+                        <div className="q-options">
+                          {q.options.map((opt, oIdx) => {
+                            const selected = picked === oIdx;
+                            let cls = 'q-opt-btn';
+                            if (selected) cls += oIdx === q.correctIndex ? ' right' : ' wrong';
+                            return (
+                              <button
+                                key={oIdx}
+                                type="button"
+                                className={cls}
+                                onClick={() => handleClassAnswer(q.id, oIdx, q.correctIndex)}
+                              >
+                                <span>{String.fromCharCode(65 + oIdx)}.</span> {opt}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {picked !== undefined && (
+                          <div className={`q-feedback ${isCorrect ? 'ok' : 'retry'}`}>
+                            <strong>{isCorrect ? '✓ ¡Bien visto! ' : '✕ Kenji te corrige: '}</strong>
+                            {q.explanation}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {(justFinishedClassId === activeClass.id || isClassDone) && (
+                    <div className="academy-certified-celebration">
+                      <CheckCircle2 size={20} />
+                      <strong>
+                        ¡CLASE {activeClass.number} DOMINADA! Ya puedes aplicar esto en los casos que llegan al taller.
+                      </strong>
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          )}
           {/* TAB 1: CERTIFICATIONS THAT UNLOCK IN-GAME PERKS */}
           {tab === 'certifications' && activeModule && (
             <div className="academy-cert-grid">

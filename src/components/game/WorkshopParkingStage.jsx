@@ -11,28 +11,49 @@ import {
   FastForward,
   Flag,
   Gamepad2,
+  Ghost,
   HelpCircle,
+  Pause,
+  Play,
   RotateCcw,
-  Route,
   Sparkles,
   Star,
+  Target,
+  Trophy,
+  Zap,
 } from 'lucide-react';
 import RadioTougeWidget from './RadioTougeWidget';
 import {
   PARKING_CHALLENGES,
   PARKING_VEHICLES,
   bodyCenterToRearAxle,
+  buildPersonalGhostTrajectory,
   computeAckermann,
+  computeGhostComparison,
   computeIdealTrajectory,
   evaluateParking,
   getCarCorners,
   getRectCorners,
   minDistancePolys,
+  normalizeAngle,
   polysIntersect,
   rearAxleToBodyCenter,
+  sampleGhostFrame,
 } from '../../data/parkingChallenges';
 import { CORNERING_TRACKS, evaluateTrackPosition } from '../../data/corneringTracks';
 import { workshopAudio } from '../../utils/workshopAudio';
+
+const PERSONAL_GHOSTS_KEY = 'par_motor_personal_ghosts_v1';
+
+function loadPersonalGhosts() {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(PERSONAL_GHOSTS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
 
 /**
  * Patio del Taller & Maniobras Reales 1:1 (Recepción, Entrega, Práctica y Pista Touge)
@@ -78,7 +99,43 @@ export default function WorkshopParkingStage({
   );
   const [camFollow, setCamFollow] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 760 : false));
   const [showGuides, setShowGuides] = useState(mentorLevel !== 'expert');
-  const [showIdealLine, setShowIdealLine] = useState(mentorLevel === 'guided' || hasAckermannPerk);
+  // Ghost Track / Ruta Fantasma: 'off' | 'perfect' | 'easy' | 'personal'
+  const [ghostRouteMode, setGhostRouteMode] = useState(() =>
+    mentorLevel === 'guided' || hasAckermannPerk ? 'easy' : isPractice ? 'perfect' : 'off',
+  );
+  // 3 Interactive Learning Modes: 'demo' (watch/scrub) | 'follow' (step-by-step coach) | 'shadow' (Forza live race)
+  const [ghostCoachMode, setGhostCoachMode] = useState('demo');
+  const [ghostPlaying, setGhostPlaying] = useState(() =>
+    mentorLevel === 'guided' || hasAckermannPerk || isPractice,
+  );
+  const [ghostSpeed, setGhostSpeed] = useState(1);
+  const [personalGhosts, setPersonalGhosts] = useState(() => loadPersonalGhosts());
+  const [ghostStepToast, setGhostStepToast] = useState(null);
+  const [ghostHud, setGhostHud] = useState({
+    t: 0,
+    total: 0,
+    tag: '',
+    coachTip: '',
+    gear: '1',
+    steerDeg: 0,
+    stepIdx: 0,
+    stepTotal: 1,
+    isPause: false,
+    syncPct: 100,
+    followDistM: 0,
+  });
+  const ghostRef = useRef({
+    time: 0,
+    playing: true,
+    speed: 1,
+    holdEnd: 0,
+    followStepIdx: 0,
+    syncSum: 0,
+    syncCount: 0,
+  });
+  const playerTrailRef = useRef([]);
+  const playerRecordingRef = useRef({ lastSampleAt: -1, frames: [] });
+  const showIdealLine = ghostRouteMode !== 'off';
   // Start Kenji collapsed on phones so the parking map is 100% unobstructed from frame 1!
   const [mentorAskOpen, setMentorAskOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 760 && mentorLevel !== 'expert' : false,
@@ -147,10 +204,66 @@ export default function WorkshopParkingStage({
     [activeChallenge],
   );
 
-  const idealTraj = useMemo(
-    () => computeIdealTrajectory(activeChallenge, activeVehicle),
-    [activeChallenge, activeVehicle],
-  );
+  const savedPersonalRun = personalGhosts[activeChallenge.id] || null;
+  const ghostRefVehicle = useMemo(() => {
+    if (ghostRouteMode === 'personal' && savedPersonalRun?.vehicleId) {
+      return PARKING_VEHICLES.find((v) => v.id === savedPersonalRun.vehicleId) || PARKING_VEHICLES[0];
+    }
+    return PARKING_VEHICLES[0];
+  }, [ghostRouteMode, savedPersonalRun]);
+
+  // Fallback smoothly if user switches to a challenge where they don't have a personal ghost yet
+  useEffect(() => {
+    if (ghostRouteMode === 'personal' && !savedPersonalRun) {
+      setGhostRouteMode('perfect');
+    }
+  }, [ghostRouteMode, savedPersonalRun]);
+
+  const idealTraj = useMemo(() => {
+    if (ghostRouteMode === 'personal' && savedPersonalRun?.frames?.length) {
+      const built = buildPersonalGhostTrajectory(savedPersonalRun.frames);
+      if (built) return built;
+    }
+    return computeIdealTrajectory(
+      activeChallenge,
+      PARKING_VEHICLES[0],
+      ghostRouteMode === 'easy' ? 'easy' : 'perfect',
+    );
+  }, [activeChallenge, ghostRouteMode, savedPersonalRun]);
+
+  // Sync ghost playback flags & reset timer on challenge, route mode, or coach mode change
+  useEffect(() => {
+    ghostRef.current.playing = ghostPlaying;
+  }, [ghostPlaying]);
+
+  useEffect(() => {
+    ghostRef.current.speed = ghostSpeed;
+  }, [ghostSpeed]);
+
+  useEffect(() => {
+    ghostRef.current.time = 0;
+    ghostRef.current.holdEnd = 0;
+    ghostRef.current.followStepIdx = 0;
+    setGhostStepToast(null);
+    if (ghostCoachMode === 'demo' && ghostRouteMode !== 'off') {
+      setGhostPlaying(true);
+      ghostRef.current.playing = true;
+    }
+    const f0 = idealTraj.frames?.[0];
+    setGhostHud({
+      t: 0,
+      total: idealTraj.totalDuration || 0,
+      tag: f0?.tag || '',
+      coachTip: f0?.coachTip || activeChallenge.hint || '',
+      gear: f0?.gear || '1',
+      steerDeg: Math.round(f0?.steerDeg || 0),
+      stepIdx: 0,
+      stepTotal: Math.max(1, idealTraj.steps?.length || 1),
+      isPause: Boolean(f0?.isPause),
+      syncPct: 100,
+      followDistM: 0,
+    });
+  }, [activeChallenge.id, ghostRouteMode, ghostCoachMode, idealTraj]);
 
   const simRef = useRef({
     rx: 0,
@@ -198,6 +311,16 @@ export default function WorkshopParkingStage({
 
   const resetRun = useCallback(() => {
     skidMarksRef.current = [];
+    playerTrailRef.current = [];
+    playerRecordingRef.current = { lastSampleAt: -1, frames: [] };
+    ghostRef.current.followStepIdx = 0;
+    ghostRef.current.syncSum = 0;
+    ghostRef.current.syncCount = 0;
+    if (ghostCoachMode === 'shadow' || ghostCoachMode === 'follow') {
+      ghostRef.current.time = 0;
+      ghostRef.current.holdEnd = 0;
+    }
+    setGhostStepToast(null);
     if (mode === 'parking') {
       const startAxle = bodyCenterToRearAxle(
         activeChallenge.start.cx,
@@ -205,8 +328,15 @@ export default function WorkshopParkingStage({
         activeChallenge.start.theta,
         activeVehicle,
       );
-      const initialGear =
-        activeChallenge.id === 'paralelo' || activeChallenge.id === 'bateria-reversa' ? 'R' : '1';
+      const reverseStartIds = new Set([
+        'paralelo',
+        'bateria-reversa',
+        'paralelo-apretado',
+        'paralelo-izquierdo',
+        'bateria-columnas',
+        'espina-45-reversa',
+      ]);
+      const initialGear = reverseStartIds.has(activeChallenge.id) ? 'R' : '1';
       simRef.current = {
         rx: startAxle.rx,
         ry: startAxle.ry,
@@ -811,6 +941,29 @@ export default function WorkshopParkingStage({
               s.theta = nextTheta;
             }
           }
+
+          // Sample player's live breadcrumb trail + Forza personal ghost recording
+          if (s.startedDriving) {
+            const trail = playerTrailRef.current;
+            const lastPt = trail[trail.length - 1];
+            if (!lastPt || Math.hypot(s.rx - lastPt.x, s.ry - lastPt.y) >= 0.14) {
+              trail.push({ x: s.rx, y: s.ry, gear: s.gear });
+              if (trail.length > 420) trail.shift();
+            }
+            const rec = playerRecordingRef.current;
+            if (s.elapsed - rec.lastSampleAt >= 0.08 && rec.frames.length < 700) {
+              rec.lastSampleAt = s.elapsed;
+              rec.frames.push({
+                t: Number(s.elapsed.toFixed(2)),
+                rx: Number(s.rx.toFixed(3)),
+                ry: Number(s.ry.toFixed(3)),
+                theta: Number(s.theta.toFixed(4)),
+                steerDeg: Number(s.steerDeg.toFixed(1)),
+                gear: s.gear,
+                speed: Number(s.v.toFixed(2)),
+              });
+            }
+          }
         }
 
         const carPoly = getCarCorners(s.rx, s.ry, s.theta, activeVehicle, false);
@@ -836,6 +989,10 @@ export default function WorkshopParkingStage({
                 : s.bumps <= 1
                   ? 2
                   : 1;
+            const avgGhostSync =
+              ghostRef.current.syncCount > 0
+                ? Math.round(ghostRef.current.syncSum / ghostRef.current.syncCount)
+                : null;
             s.won = {
               type: 'parking',
               stars,
@@ -844,7 +1001,47 @@ export default function WorkshopParkingStage({
               latCm: evalRes.lateralErrCm,
               angDeg: Number(evalRes.angleErrDeg.toFixed(1)),
               elapsed: Number(s.elapsed.toFixed(1)),
+              ghostSyncPct: ghostRouteMode !== 'off' ? avgGhostSync : null,
             };
+            // Save Personal Best Ghost ("Mi Fantasma") if better or first completion!
+            const recFrames = playerRecordingRef.current.frames;
+            if (recFrames.length >= 4) {
+              const finalFrames = [
+                ...recFrames,
+                {
+                  t: Number(s.elapsed.toFixed(2)),
+                  rx: Number(s.rx.toFixed(3)),
+                  ry: Number(s.ry.toFixed(3)),
+                  theta: Number(s.theta.toFixed(4)),
+                  steerDeg: Number(s.steerDeg.toFixed(1)),
+                  gear: s.gear,
+                  speed: 0,
+                },
+              ];
+              setPersonalGhosts((prev) => {
+                const old = prev[activeChallenge.id];
+                const isBetter =
+                  !old ||
+                  stars > (old.stars || 0) ||
+                  (stars === (old.stars || 0) && s.elapsed < (old.elapsed || 999));
+                if (!isBetter) return prev;
+                const next = {
+                  ...prev,
+                  [activeChallenge.id]: {
+                    vehicleId: activeVehicle.id,
+                    stars,
+                    elapsed: Number(s.elapsed.toFixed(1)),
+                    frames: finalFrames,
+                  },
+                };
+                try {
+                  window.localStorage.setItem(PERSONAL_GHOSTS_KEY, JSON.stringify(next));
+                } catch {
+                  // ignore quota
+                }
+                return next;
+              });
+            }
             onUpdateParkingStar?.(activeChallenge.id, stars);
             workshopAudio.silenceEngine();
             workshopAudio.playCashRegister();
@@ -1034,6 +1231,73 @@ export default function WorkshopParkingStage({
         });
       }
 
+      // Advance Ghost Car playback across the 3 interactive learning modes ('demo' | 'follow' | 'shadow')
+      let ghostFrame = null;
+      let ghostAfterimages = [];
+      let ghostComp = null;
+      let followWaitingTarget = false;
+      if (isParking && ghostRouteMode !== 'off' && idealTraj?.frames?.length) {
+        const g = ghostRef.current;
+        const totalDur = idealTraj.totalDuration || 0.01;
+        const stepsArr = idealTraj.steps || [];
+
+        if (ghostCoachMode === 'follow' && stepsArr.length > 0) {
+          const curIdx = Math.min(stepsArr.length - 1, g.followStepIdx);
+          const curStep = stepsArr[curIdx];
+          // Glide ghost smoothly up to the end of the active step, then wait pulsing as a target!
+          if (g.time < curStep.tEnd) {
+            g.time = Math.min(curStep.tEnd, g.time + dt * 1.45);
+          } else {
+            g.time = curStep.tEnd;
+            followWaitingTarget = true;
+          }
+          const distToTarget = Math.hypot(s.rx - curStep.endX, s.ry - curStep.endY);
+          const angToTarget = Math.abs(normalizeAngle(s.theta - curStep.endTheta)) * (180 / Math.PI);
+          const reachedStep =
+            (distToTarget <= 0.92 && angToTarget <= 22) ||
+            (curIdx === stepsArr.length - 1 && evalRes?.readyToWin);
+          if (reachedStep && curIdx < stepsArr.length - 1) {
+            g.followStepIdx = curIdx + 1;
+            followWaitingTarget = false;
+            workshopAudio.playToolSfx('multimeter');
+            setGhostStepToast(`✓ ¡Paso ${curIdx + 1} logrado! Ahora sigue al Paso ${curIdx + 2}`);
+          }
+        } else if (ghostCoachMode === 'shadow') {
+          // Forza Live Shadow: waits at start line until player begins driving!
+          if (!s.startedDriving) {
+            g.time = 0;
+            g.holdEnd = 0;
+          } else if (!s.won && g.time < totalDur) {
+            g.time = Math.min(totalDur, g.time + dt * g.speed);
+          }
+        } else {
+          // 'demo' mode: full video transport with loop hold
+          if (g.playing) {
+            if (g.time < totalDur) {
+              g.time = Math.min(totalDur, g.time + dt * g.speed);
+            } else {
+              g.holdEnd += dt;
+              if (g.holdEnd >= 1.25) {
+                g.time = 0;
+                g.holdEnd = 0;
+              }
+            }
+          }
+        }
+
+        ghostFrame = sampleGhostFrame(idealTraj, g.time);
+        if (ghostFrame && !ghostFrame.isPause && Math.abs(ghostFrame.speed || 0) > 0.1 && !followWaitingTarget) {
+          if (g.time > 0.36) ghostAfterimages.push({ frame: sampleGhostFrame(idealTraj, g.time - 0.36), alpha: 0.14 });
+          if (g.time > 0.72) ghostAfterimages.push({ frame: sampleGhostFrame(idealTraj, g.time - 0.72), alpha: 0.07 });
+        }
+
+        ghostComp = computeGhostComparison(s.rx, s.ry, s.theta, idealTraj);
+        if (s.startedDriving && !s.won && Math.abs(s.v) > 0.12 && ghostComp) {
+          g.syncSum += ghostComp.syncPct;
+          g.syncCount += 1;
+        }
+      }
+
       renderStageCanvas({
         canvas: canvasRef.current,
         stageEl: stageRef.current,
@@ -1045,6 +1309,13 @@ export default function WorkshopParkingStage({
         braking,
         obstaclePolys,
         idealTraj,
+        ghostFrame,
+        ghostAfterimages,
+        ghostRouteMode,
+        ghostCoachMode,
+        followWaitingTarget,
+        ghostVehicle: ghostRefVehicle,
+        playerTrail: playerTrailRef.current,
         evalRes,
         minDist,
         camFollow,
@@ -1059,6 +1330,34 @@ export default function WorkshopParkingStage({
       if (hudTimer >= 0.07) {
         hudTimer = 0;
         setSteerDegUI(Number(s.steerDeg.toFixed(1)));
+        if (ghostFrame) {
+          const stepsArr = idealTraj.steps || [];
+          const activeStepIdx =
+            ghostCoachMode === 'follow'
+              ? Math.min(Math.max(0, stepsArr.length - 1), ghostRef.current.followStepIdx)
+              : ghostFrame.stepIdx ?? 0;
+          const activeStepObj = stepsArr[activeStepIdx] || null;
+          const followDist = activeStepObj
+            ? Number(Math.hypot(s.rx - activeStepObj.endX, s.ry - activeStepObj.endY).toFixed(1))
+            : 0;
+          setGhostHud({
+            t: ghostRef.current.time,
+            total: idealTraj.totalDuration || 0,
+            tag: activeStepObj?.tag || ghostFrame.tag || '',
+            coachTip: activeStepObj?.coachTip || ghostFrame.coachTip || activeChallenge.hint || '',
+            gear: activeStepObj?.gear || ghostFrame.gear || '1',
+            steerDeg: Math.round(
+              ghostCoachMode === 'follow' && activeStepObj
+                ? activeStepObj.steerDeg
+                : ghostFrame.steerDeg || 0,
+            ),
+            stepIdx: activeStepIdx,
+            stepTotal: Math.max(1, stepsArr.length),
+            isPause: Boolean(ghostFrame.isPause),
+            syncPct: ghostComp?.syncPct ?? 100,
+            followDistM: followDist,
+          });
+        }
         setHud({
           speedKmh: Math.round(Math.abs(s.v) * 3.6),
           minDistCm: Math.round(minDist * 100),
@@ -1090,6 +1389,9 @@ export default function WorkshopParkingStage({
     activeVehicle,
     obstaclePolys,
     idealTraj,
+    ghostRouteMode,
+    ghostCoachMode,
+    ghostRefVehicle,
     camFollow,
     showGuides,
     showIdealLine,
@@ -1206,11 +1508,28 @@ export default function WorkshopParkingStage({
             <>
               <button
                 type="button"
-                className={`game-icon-btn keep-label ${showIdealLine ? 'active' : ''}`}
-                onClick={() => setShowIdealLine((v) => !v)}
-                title="Mostrar u ocultar trazada Ackermann"
+                className={`game-icon-btn keep-label ${ghostRouteMode !== 'off' ? 'active' : ''}`}
+                onClick={() => {
+                  if (ghostRouteMode === 'off') {
+                    setGhostRouteMode('easy');
+                    setGhostPlaying(true);
+                  } else {
+                    setGhostRouteMode('off');
+                    setGhostPlaying(false);
+                  }
+                }}
+                title="Mostrar u ocultar el panel de Ruta Fantasma (Ideal, Fácil y Mi Fantasma)"
               >
-                <Route size={14} /> <span>Trazo</span>
+                <Ghost size={14} />{' '}
+                <span>
+                  {ghostRouteMode === 'off'
+                    ? 'Activar Fantasma'
+                    : ghostRouteMode === 'easy'
+                      ? 'Fantasma: Fácil'
+                      : ghostRouteMode === 'personal'
+                        ? 'Mi Fantasma'
+                        : 'Fantasma: Ideal'}
+                </span>
               </button>
               <button
                 type="button"
@@ -1269,6 +1588,214 @@ export default function WorkshopParkingStage({
                 ))}
           </div>
         </div>
+      )}
+
+      {/* DEDICATED ZERO-OVERLAP GHOST TRACK SCHOOL DOCK (Never covers Kenji or the map!) */}
+      {mode === 'parking' && ghostRouteMode !== 'off' && (
+        <section className="ghost-school-dock" aria-label="Escuela de Ruta Fantasma">
+          <div className="ghost-dock-row-main">
+            {/* 1. ROUTE SELECTOR: IDEAL vs FÁCIL vs MI FANTASMA */}
+            <div className="ghost-route-switch" role="tablist" aria-label="Tipo de Ruta Fantasma">
+              <button
+                type="button"
+                className={ghostRouteMode === 'easy' ? 'active easy' : ''}
+                onClick={() => setGhostRouteMode('easy')}
+                title={activeChallenge.easySummary || 'Ruta Fácil paso a paso con pausas de volante'}
+              >
+                <Sparkles size={12} /> Fácil (Escuela)
+              </button>
+              <button
+                type="button"
+                className={ghostRouteMode === 'perfect' ? 'active pro' : ''}
+                onClick={() => setGhostRouteMode('perfect')}
+                title={activeChallenge.idealSummary || 'Ruta Ideal continua con mínimos movimientos'}
+              >
+                <Ghost size={12} /> Ideal (Pro)
+              </button>
+              <button
+                type="button"
+                className={ghostRouteMode === 'personal' ? 'active personal' : ''}
+                disabled={!savedPersonalRun}
+                onClick={() => savedPersonalRun && setGhostRouteMode('personal')}
+                title={
+                  savedPersonalRun
+                    ? `Tu mejor fantasma grabado (${savedPersonalRun.stars}★ en ${savedPersonalRun.elapsed}s)`
+                    : 'Completa este estacionamiento una vez para grabar tu propio Fantasma'
+                }
+              >
+                <Trophy size={12} /> Mi Fantasma {savedPersonalRun ? `(${savedPersonalRun.stars}★)` : '🔒'}
+              </button>
+            </div>
+
+            {/* 2. 3 INTERACTIVE LEARNING MODES: DEMO / ¡SÍGUEME! / SOMBRA FORZA */}
+            <div className="ghost-coach-mode-switch" role="group" aria-label="Modo de entrenamiento con Fantasma">
+              <button
+                type="button"
+                className={ghostCoachMode === 'demo' ? 'active' : ''}
+                onClick={() => {
+                  setGhostCoachMode('demo');
+                  setGhostPlaying(true);
+                }}
+                title="Ver demostración animada y saltar a cualquier paso"
+              >
+                <Play size={11} /> Ver Demo
+              </button>
+              <button
+                type="button"
+                className={ghostCoachMode === 'follow' ? 'active follow' : ''}
+                onClick={() => {
+                  setGhostCoachMode('follow');
+                  ghostRef.current.followStepIdx = 0;
+                  ghostRef.current.time = 0;
+                }}
+                title="¡Sígueme!: el fantasma avanza hito por hito esperándote y verificando tu marcha y volante"
+              >
+                <Target size={11} /> ¡Sígueme!
+              </button>
+              <button
+                type="button"
+                className={ghostCoachMode === 'shadow' ? 'active shadow' : ''}
+                onClick={() => {
+                  setGhostCoachMode('shadow');
+                  resetRun();
+                }}
+                title="Sombra Forza: el fantasma arranca automáticamente apenas pisas el acelerador"
+              >
+                <Zap size={11} /> Sombra Forza
+              </button>
+            </div>
+
+            {/* 3. TRANSPORT / LIVE MATCH INDICATORS */}
+            {ghostCoachMode === 'demo' && (
+              <div className="ghost-transport">
+                <button
+                  type="button"
+                  className={`ghost-play-btn ${ghostPlaying ? 'playing' : ''}`}
+                  onClick={() => {
+                    if (!ghostPlaying && ghostRef.current.time >= (idealTraj.totalDuration || 0) - 0.05) {
+                      ghostRef.current.time = 0;
+                      ghostRef.current.holdEnd = 0;
+                    }
+                    setGhostPlaying((p) => !p);
+                  }}
+                >
+                  {ghostPlaying ? <Pause size={12} /> : <Play size={12} />}
+                  <span>{ghostPlaying ? 'Pausa' : 'Play'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="ghost-mini-btn"
+                  onClick={() => {
+                    ghostRef.current.time = 0;
+                    ghostRef.current.holdEnd = 0;
+                    setGhostPlaying(true);
+                  }}
+                  title="Ver desde el inicio"
+                >
+                  <RotateCcw size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="ghost-mini-btn speed"
+                  onClick={() => setGhostSpeed((sp) => (sp === 0.5 ? 1 : sp === 1 ? 1.5 : 0.5))}
+                  title="Velocidad de reproducción"
+                >
+                  {ghostSpeed}×
+                </button>
+                <input
+                  type="range"
+                  className="ghost-scrubber"
+                  min={0}
+                  max={Math.max(0.1, ghostHud.total)}
+                  step={0.04}
+                  value={Math.min(ghostHud.t, ghostHud.total)}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    ghostRef.current.time = v;
+                    ghostRef.current.holdEnd = 0;
+                    setGhostPlaying(false);
+                    setGhostHud((prev) => ({ ...prev, t: v }));
+                  }}
+                  aria-label="Línea de tiempo del auto fantasma"
+                />
+              </div>
+            )}
+
+            {ghostCoachMode === 'follow' && (
+              <div className="ghost-follow-checks">
+                <span className={`ghost-match-pill ${gearUI === ghostHud.gear ? 'ok' : 'need'}`}>
+                  Marcha {ghostHud.gear === 'R' ? 'R' : '1ª'} {gearUI === ghostHud.gear ? '✓' : '← cámbiala'}
+                </span>
+                <span
+                  className={`ghost-match-pill ${Math.abs(steerDegUI - ghostHud.steerDeg) <= 9 ? 'ok' : 'need'}`}
+                >
+                  Volante{' '}
+                  {ghostHud.steerDeg === 0
+                    ? '0° Recto'
+                    : ghostHud.steerDeg > 0
+                      ? `+${ghostHud.steerDeg}° DER`
+                      : `${ghostHud.steerDeg}° IZQ`}{' '}
+                  {Math.abs(steerDegUI - ghostHud.steerDeg) <= 9 ? '✓' : ''}
+                </span>
+                <span className="ghost-dist-pill">Meta paso: {ghostHud.followDistM} m</span>
+              </div>
+            )}
+
+            {ghostCoachMode === 'shadow' && (
+              <div className="ghost-follow-checks">
+                <span
+                  className={`ghost-match-pill ${ghostHud.syncPct >= 75 ? 'ok' : 'need'}`}
+                  title="Qué tan fielmente tu trayectoria sigue al Fantasma"
+                >
+                  Sincronía: {ghostHud.syncPct}%
+                </span>
+                <button
+                  type="button"
+                  className="ghost-mini-btn"
+                  onClick={resetRun}
+                  title="Reiniciar salida con Sombra Forza"
+                >
+                  <RotateCcw size={11} /> Salida
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* SECOND SLIM LINE: CLICKABLE STEP PILLS + REAL-WORLD MIRROR/CURB INSTRUCTION */}
+          <div className="ghost-dock-row-cue">
+            <div className="ghost-step-pills" aria-label="Pasos de la maniobra">
+              {(idealTraj.steps || []).map((st, idx) => (
+                <button
+                  key={st.num}
+                  type="button"
+                  className={`ghost-step-pill gear-${st.gear} ${idx === ghostHud.stepIdx ? 'current' : idx < ghostHud.stepIdx ? 'done' : ''}`}
+                  onClick={() => {
+                    if (ghostCoachMode === 'follow') {
+                      ghostRef.current.followStepIdx = idx;
+                      ghostRef.current.time = st.tStart;
+                    } else {
+                      setGhostCoachMode('demo');
+                      ghostRef.current.time = st.tStart;
+                      ghostRef.current.holdEnd = 0;
+                      setGhostPlaying(false);
+                    }
+                  }}
+                  title={`Ir al Paso ${st.num}: ${st.tag}`}
+                >
+                  P{st.num}
+                </button>
+              ))}
+            </div>
+
+            <span className={`ghost-live-tag gear-${ghostHud.gear}`}>
+              {ghostHud.isPause ? '⏸ GIRA DETENIDO' : ghostHud.tag}
+            </span>
+
+            <p className="ghost-coach-tip-text">
+              {ghostStepToast || ghostHud.coachTip || idealTraj.summary}
+            </p>
+          </div>
+        </section>
       )}
 
       {/* CANVAS VIEWPORT */}
@@ -1403,6 +1930,14 @@ export default function WorkshopParkingStage({
                   </span>
                   <span>
                     Roces: <strong style={{ color: hud.won.bumps === 0 ? '#5AC48D' : '#FF5A45' }}>{hud.won.bumps}</strong>
+                  </span>
+                  {hud.won.ghostSyncPct != null && (
+                    <span>
+                      Sincronía Fantasma: <strong style={{ color: '#7EE3FF' }}>{hud.won.ghostSyncPct}%</strong>
+                    </span>
+                  )}
+                  <span style={{ color: '#F2B824' }}>
+                    🏁 <strong>Mi Fantasma guardado</strong>
                   </span>
                 </div>
               ) : (
@@ -1648,6 +2183,13 @@ function renderStageCanvas({
   braking,
   obstaclePolys,
   idealTraj,
+  ghostFrame,
+  ghostAfterimages = [],
+  ghostRouteMode,
+  ghostCoachMode = 'demo',
+  followWaitingTarget = false,
+  ghostVehicle,
+  playerTrail = [],
   evalRes,
   minDist,
   camFollow,
@@ -1758,17 +2300,59 @@ function renderStageCanvas({
     }
 
     if (showIdealLine && idealTraj) {
-      drawIdealParkingPath(ctx, idealTraj, toX, toY, scale, 'lines');
+      drawIdealParkingPath(
+        ctx,
+        idealTraj,
+        toX,
+        toY,
+        scale,
+        'lines',
+        ghostRouteMode,
+        ghostFrame?.stepIdx ?? 0,
+        now,
+      );
+    }
+
+    // Player's own live dotted breadcrumb trail so you can visually compare against the Ghost Track!
+    if (playerTrail.length > 1) {
+      drawPlayerBreadcrumbTrail(ctx, playerTrail, toX, toY);
     }
 
     if (showGuides) {
       drawGuides(ctx, sim, vehicle, toX, toY, minDist, hasAckermannPerk, scale);
     }
 
+    // Forza Spirit Motion Afterimages + Holographic Ghost Car!
+    if (showIdealLine && ghostFrame && ghostVehicle) {
+      for (let a = ghostAfterimages.length - 1; a >= 0; a--) {
+        const ai = ghostAfterimages[a];
+        if (ai?.frame) {
+          drawGhostCar(ctx, ai.frame, ghostVehicle, ghostRouteMode, toX, toY, scale, {
+            alphaMul: ai.alpha,
+            hideBadge: true,
+          });
+        }
+      }
+      drawGhostCar(ctx, ghostFrame, ghostVehicle, ghostRouteMode, toX, toY, scale, {
+        isFollowTarget: ghostCoachMode === 'follow' && followWaitingTarget,
+        now,
+      });
+    }
+
     drawAnimeCar(ctx, sim, vehicle, braking, toX, toY, scale);
 
     if (showIdealLine && idealTraj) {
-      drawIdealParkingPath(ctx, idealTraj, toX, toY, scale, 'pins');
+      drawIdealParkingPath(
+        ctx,
+        idealTraj,
+        toX,
+        toY,
+        scale,
+        'pins',
+        ghostRouteMode,
+        ghostFrame?.stepIdx ?? 0,
+        now,
+      );
     }
 
     if (sim.hitFlash > 0 && sim.lastHit) {
@@ -1895,7 +2479,7 @@ function renderStageCanvas({
 function drawParkingMarkings(ctx, challenge, toX, toY, scale) {
   const m = challenge.markings;
   ctx.save();
-  if (m.type === 'parallel') {
+  if (m.type === 'parallel' || m.type === 'parallel-left') {
     ctx.strokeStyle = 'rgba(255, 253, 249, 0.25)';
     ctx.lineWidth = 2.5;
     ctx.setLineDash([14, 14]);
@@ -1919,10 +2503,10 @@ function drawParkingMarkings(ctx, challenge, toX, toY, scale) {
       ctx.lineTo(toX(bx), toY(m.bayBottomY));
       ctx.stroke();
     });
-  } else if (m.type === 'diagonal-45') {
+  } else if (m.type === 'diagonal-45' || m.type === 'diagonal-45-rev') {
     ctx.strokeStyle = 'rgba(242, 184, 36, 0.6)';
     ctx.lineWidth = 2.2;
-    const ang = -Math.PI / 4;
+    const ang = m.type === 'diagonal-45-rev' ? Math.PI / 4 : -Math.PI / 4;
     m.centersX.forEach((cx) => {
       [-1.9, 1.9].forEach((off) => {
         const bx = cx + off;
@@ -1932,6 +2516,53 @@ function drawParkingMarkings(ctx, challenge, toX, toY, scale) {
         ctx.stroke();
       });
     });
+  } else if (m.type === 'alley-dock') {
+    ctx.strokeStyle = 'rgba(242, 184, 36, 0.65)';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.moveTo(toX(m.dockX), toY(m.dockTopY));
+    ctx.lineTo(toX(m.dockX), toY(m.dockBottomY));
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (m.type === 'house-driveway') {
+    // Sidewalk pavement & sloped driveway ramp ("rebaje de cordón")
+    ctx.fillStyle = 'rgba(255, 253, 249, 0.05)';
+    ctx.fillRect(toX(0), toY(m.curbY), challenge.worldW * scale, (m.gateY - m.curbY) * scale);
+    ctx.fillStyle = 'rgba(79, 209, 255, 0.09)';
+    ctx.fillRect(
+      toX(m.gateLeftX),
+      toY(m.curbY),
+      (m.gateRightX - m.gateLeftX) * scale,
+      (m.gateY - m.curbY) * scale,
+    );
+    // Pasaje centerline
+    ctx.strokeStyle = 'rgba(255, 253, 249, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([12, 12]);
+    ctx.beginPath();
+    ctx.moveTo(toX(0.5), toY(m.pasajeCenterY));
+    ctx.lineTo(toX(challenge.worldW - 0.5), toY(m.pasajeCenterY));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Curb yellow edges on left & right of driveway cut
+    ctx.strokeStyle = '#F2B824';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(toX(0), toY(m.curbY));
+    ctx.lineTo(toX(m.gateLeftX), toY(m.curbY));
+    ctx.moveTo(toX(m.gateRightX), toY(m.curbY));
+    ctx.lineTo(toX(challenge.worldW), toY(m.curbY));
+    ctx.stroke();
+    // Sliding gate ground rail
+    ctx.strokeStyle = 'rgba(130, 232, 190, 0.75)';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.moveTo(toX(m.gateLeftX), toY(m.gateY));
+    ctx.lineTo(toX(m.gateRightX), toY(m.gateY));
+    ctx.stroke();
+    ctx.setLineDash([]);
   } else if (m.type === 'garage-L') {
     ctx.strokeStyle = 'rgba(242, 184, 36, 0.55)';
     ctx.lineWidth = 2.2;
@@ -1965,16 +2596,89 @@ function drawParkingMarkings(ctx, challenge, toX, toY, scale) {
   ctx.restore();
 }
 
-function drawIdealParkingPath(ctx, idealTraj, toX, toY, scale, pass = 'all') {
+function drawPlayerBreadcrumbTrail(ctx, trail, toX, toY) {
+  if (!trail || trail.length < 2) return;
+  ctx.save();
+  for (let i = 1; i < trail.length; i++) {
+    const a = trail[i - 1];
+    const b = trail[i];
+    ctx.strokeStyle = b.gear === 'R' ? 'rgba(255, 138, 101, 0.72)' : 'rgba(255, 255, 255, 0.58)';
+    ctx.lineWidth = 2.1;
+    ctx.setLineDash([3, 4]);
+    ctx.beginPath();
+    ctx.moveTo(toX(a.x), toY(a.y));
+    ctx.lineTo(toX(b.x), toY(b.y));
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+function drawIdealParkingPath(
+  ctx,
+  idealTraj,
+  toX,
+  toY,
+  scale,
+  pass = 'all',
+  routeMode = 'perfect',
+  activeStepIdx = 0,
+  now = 0,
+) {
   const { segments, milestones } = idealTraj;
   if (!segments?.length) return;
+  const isEasy = routeMode === 'easy';
+  const isPersonal = routeMode === 'personal';
   ctx.save();
   if (pass === 'all' || pass === 'lines') {
+    // 1. Soft swept tire-track corridor so learners see the width of the path!
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let s = 0; s < segments.length; s++) {
+      const seg = segments[s];
+      const isCurrent = seg.stepIdx === activeStepIdx;
+      ctx.strokeStyle = isPersonal
+        ? 'rgba(242, 184, 36, 0.11)'
+        : isEasy
+          ? isCurrent
+            ? 'rgba(110, 242, 180, 0.17)'
+            : 'rgba(110, 242, 180, 0.08)'
+          : isCurrent
+            ? 'rgba(79, 209, 255, 0.17)'
+            : 'rgba(79, 209, 255, 0.08)';
+      ctx.lineWidth = Math.max(10, scale * 1.45);
+      ctx.beginPath();
+      seg.pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(toX(p.x), toY(p.y)) : ctx.lineTo(toX(p.x), toY(p.y))));
+      ctx.stroke();
+    }
+
+    // 2. Crisp directional centerline (dashed by gear, brighter on active step)
     for (let s = 0; s < segments.length; s++) {
       const seg = segments[s];
       const isRev = seg.gear === 'R';
-      ctx.strokeStyle = isRev ? 'rgba(242, 184, 36, 0.88)' : 'rgba(79, 209, 255, 0.86)';
-      ctx.lineWidth = Math.max(2.4, Math.min(3.8, scale * 0.11));
+      const isCurrent = seg.stepIdx === activeStepIdx;
+      ctx.strokeStyle = isPersonal
+        ? isRev
+          ? 'rgba(255, 208, 86, 0.92)'
+          : 'rgba(255, 242, 185, 0.85)'
+        : isEasy
+          ? isRev
+            ? isCurrent
+              ? '#7CFFB9'
+              : 'rgba(130, 232, 190, 0.72)'
+            : isCurrent
+              ? '#B8F2FF'
+              : 'rgba(178, 224, 245, 0.68)'
+          : isRev
+            ? isCurrent
+              ? '#FFD154'
+              : 'rgba(242, 184, 36, 0.76)'
+            : isCurrent
+              ? '#6BE0FF'
+              : 'rgba(79, 209, 255, 0.74)';
+      ctx.lineWidth = isCurrent
+        ? Math.max(3.2, Math.min(4.8, scale * 0.14))
+        : Math.max(2.2, Math.min(3.5, scale * 0.1));
       ctx.setLineDash(isRev ? [7, 5] : [11, 5]);
       ctx.beginPath();
       seg.pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(toX(p.x), toY(p.y)) : ctx.lineTo(toX(p.x), toY(p.y))));
@@ -1985,20 +2689,42 @@ function drawIdealParkingPath(ctx, idealTraj, toX, toY, scale, pass = 'all') {
 
   if (pass === 'all' || pass === 'pins') {
     const showTags = scale >= 14;
+    const pulse = 0.5 + 0.5 * Math.sin(now / 220);
     milestones.forEach((m) => {
       const px = toX(m.x);
       const py = toY(m.y);
-      const col = m.gear === 'R' ? '#F2B824' : '#4FD1FF';
-      ctx.fillStyle = '#0D1017';
+      const isCurrent = m.stepIdx === activeStepIdx;
+      const col = isPersonal
+        ? '#FFD154'
+        : isEasy
+          ? m.gear === 'R'
+            ? '#6BF0B4'
+            : '#9EE8FF'
+          : m.gear === 'R'
+            ? '#F2B824'
+            : '#4FD1FF';
+
+      if (isCurrent) {
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.35 + 0.45 * pulse;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(px, py, 13 + pulse * 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = isCurrent ? col : '#0D1017';
       ctx.strokeStyle = col;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(px, py, 9, 0, Math.PI * 2);
+      ctx.arc(px, py, isCurrent ? 10 : 9, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = col;
-      ctx.font = '700 9.5px "JetBrains Mono", monospace';
+      ctx.fillStyle = isCurrent ? '#090C12' : col;
+      ctx.font = '800 9.5px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(String(m.num), px, py + 0.5);
@@ -2017,9 +2743,9 @@ function drawIdealParkingPath(ctx, idealTraj, toX, toY, scale, pass = 'all') {
           lx = px - tw / 2;
           ly = py + 12;
         }
-        ctx.fillStyle = 'rgba(10, 13, 19, 0.92)';
+        ctx.fillStyle = isCurrent ? 'rgba(14, 24, 38, 0.96)' : 'rgba(10, 13, 19, 0.9)';
         ctx.strokeStyle = col;
-        ctx.lineWidth = 1;
+        ctx.lineWidth = isCurrent ? 1.7 : 1;
         ctx.beginPath();
         ctx.roundRect(lx, ly, tw, th, 3);
         ctx.fill();
@@ -2148,6 +2874,170 @@ function drawGuides(ctx, sim, vehicle, toX, toY, minDist, hasAckermannPerk, scal
 
   ctx.setLineDash([]);
   ctx.restore();
+}
+
+function drawGhostCar(ctx, frame, vehicle, routeMode, toX, toY, scale, opts = {}) {
+  const { alphaMul = 1, hideBadge = false, isFollowTarget = false, now = 0 } = opts;
+  const ack = computeAckermann(frame.steerDeg, vehicle);
+  const isEasy = routeMode === 'easy';
+  const isPersonal = routeMode === 'personal';
+  const gx = toX(frame.rx);
+  const gy = toY(frame.ry);
+
+  ctx.save();
+  if (alphaMul < 1) ctx.globalAlpha = Math.max(0.05, alphaMul * 2.2);
+  ctx.translate(gx, gy);
+  ctx.rotate(frame.theta);
+
+  const rearX = -vehicle.rearOverhang * scale;
+  const frontX = (vehicle.wheelbase + vehicle.frontOverhang) * scale;
+  const totalL = vehicle.length * scale;
+  const halfW = (vehicle.width / 2) * scale;
+  const wheelW = 0.23 * scale;
+  const wheelL = 0.64 * scale;
+  const halfTrack = (vehicle.track / 2) * scale;
+  const wbPx = vehicle.wheelbase * scale;
+
+  // Pulsing holographic target ring in "¡Sígueme!" step-by-step mode!
+  if (isFollowTarget) {
+    const pulse = 0.5 + 0.5 * Math.sin(now / 210);
+    ctx.save();
+    ctx.strokeStyle = isEasy ? '#6BF0B4' : '#6BE0FF';
+    ctx.globalAlpha = 0.35 + 0.45 * pulse;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.roundRect(rearX - 6 - pulse * 4, -halfW - 6 - pulse * 4, totalL + 12 + pulse * 8, halfW * 2 + 12 + pulse * 8, 14);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Soft ghostly aura
+  if (alphaMul >= 1) {
+    ctx.shadowColor = isPersonal
+      ? 'rgba(255, 209, 84, 0.6)'
+      : isEasy
+        ? 'rgba(76, 217, 139, 0.6)'
+        : 'rgba(186, 216, 255, 0.62)';
+    ctx.shadowBlur = 13;
+  }
+
+  const strokeMain = isPersonal
+    ? 'rgba(255, 216, 102, 0.94)'
+    : isEasy
+      ? 'rgba(112, 242, 180, 0.94)'
+      : 'rgba(218, 234, 255, 0.94)';
+
+  // Translucent ghost wheels showing exact Ackermann steering angle!
+  const drawGhostWheel = (wx, wy, deg) => {
+    ctx.save();
+    ctx.translate(wx, wy);
+    ctx.rotate((deg * Math.PI) / 180);
+    ctx.fillStyle = 'rgba(215, 226, 240, 0.48)';
+    ctx.strokeStyle = strokeMain;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-wheelL / 2, -wheelW / 2, wheelL, wheelW, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  };
+  drawGhostWheel(0, -halfTrack, 0);
+  drawGhostWheel(0, halfTrack, 0);
+  drawGhostWheel(wbPx, -halfTrack, ack.leftDeg);
+  drawGhostWheel(wbPx, halfTrack, ack.rightDeg);
+
+  // Translucent silver-gray / mint / gold ghost body (Forza Spirit style!)
+  ctx.fillStyle = isPersonal
+    ? 'rgba(245, 206, 98, 0.28)'
+    : isEasy
+      ? 'rgba(165, 232, 206, 0.30)'
+      : 'rgba(200, 214, 232, 0.32)';
+  ctx.strokeStyle = strokeMain;
+  ctx.lineWidth = 2.2;
+  ctx.setLineDash([7, 4]);
+  ctx.beginPath();
+  ctx.roundRect(rearX, -halfW, totalL, halfW * 2, 10);
+  ctx.fill();
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.shadowBlur = 0;
+
+  // Translucent cabin / windshield
+  ctx.fillStyle = 'rgba(235, 244, 255, 0.22)';
+  ctx.beginPath();
+  ctx.roundRect(rearX + totalL * 0.24, -halfW * 0.72, totalL * 0.44, halfW * 1.44, 5);
+  ctx.fill();
+
+  // Direction chevron (front headlight glow or reverse amber glow)
+  if (frame.gear === 'R') {
+    ctx.fillStyle = 'rgba(255, 214, 92, 0.9)';
+    ctx.fillRect(rearX - 2, -halfW * 0.75, 4, halfW * 0.42);
+    ctx.fillRect(rearX - 2, halfW * 0.33, 4, halfW * 0.42);
+  } else {
+    ctx.fillStyle = 'rgba(195, 242, 255, 0.9)';
+    ctx.fillRect(frontX - 2, -halfW * 0.78, 4, halfW * 0.45);
+    ctx.fillRect(frontX - 2, halfW * 0.33, 4, halfW * 0.45);
+  }
+
+  // Rear axle pivot reference dot
+  ctx.fillStyle = isPersonal ? '#FFD154' : isEasy ? '#6BF0B4' : '#D8E9FF';
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(2.5, scale * 0.08), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Floating Mini Steering-Wheel & Gear HUD Pill anchored above Ghost Car (unrotated for readability!)
+  if (!hideBadge && scale >= 13) {
+    const bodyCenter = rearAxleToBodyCenter(frame.rx, frame.ry, frame.theta, vehicle);
+    const bx = toX(bodyCenter.cx);
+    const by = toY(bodyCenter.cy) - halfW - 18;
+    const degRound = Math.round(frame.steerDeg || 0);
+    const labelTxt = isFollowTarget
+      ? `META P${(frame.stepIdx ?? 0) + 1} · ${frame.gear === 'R' ? 'R' : '1ª'}`
+      : frame.isPause
+        ? `FRENA · ${degRound > 0 ? `+${degRound}°` : `${degRound}°`}`
+        : `${frame.gear === 'R' ? 'R' : '1ª'} · ${degRound === 0 ? '0°' : degRound > 0 ? `+${degRound}°` : `${degRound}°`}`;
+
+    ctx.save();
+    ctx.font = '800 9px "JetBrains Mono", monospace';
+    const textW = ctx.measureText(labelTxt).width;
+    const pillW = textW + 28;
+    const pillH = 19;
+    const px = bx - pillW / 2;
+    const py = Math.max(6, by - pillH / 2);
+
+    ctx.fillStyle = 'rgba(10, 15, 24, 0.9)';
+    ctx.strokeStyle = frame.isPause ? '#FFD154' : strokeMain;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(px, py, pillW, pillH, 999);
+    ctx.fill();
+    ctx.stroke();
+
+    // Miniature rotating steering wheel icon inside the badge!
+    const wx = px + 11;
+    const wy = py + pillH / 2;
+    const wheelRot = ((frame.steerDeg || 0) * (vehicle.steerRatio || 13.5) * Math.PI) / 180;
+    ctx.save();
+    ctx.translate(wx, wy);
+    ctx.rotate(wheelRot);
+    ctx.strokeStyle = frame.gear === 'R' ? '#FFD154' : '#7EE3FF';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+    ctx.moveTo(-5.2, 0);
+    ctx.lineTo(5.2, 0);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 5.2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = frame.isPause ? '#FFE082' : '#F3F7FF';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(labelTxt, px + 21, wy + 0.5);
+    ctx.restore();
+  }
 }
 
 function drawAnimeCar(ctx, sim, vehicle, braking, toX, toY, scale) {

@@ -398,6 +398,138 @@ export const WORKSHOP_PARKING_SLOTS = [
         'Una vez apuntando al Oeste (izquierda), alinea la cola entre la RAM 1200 de 5,33 m y el muro escalonado derecho, endereza espejos y entra recto hasta el fondo.',
     },
   },
+  {
+    id: 'paralelo-apretado',
+    challengeId: 'paralelo-apretado',
+    slotName: 'Calle Estrecha · Paralelo Apretado (5,75 m)',
+    zoneBadge: 'ZONA 07 · PARALELO JUSTO',
+    receptionContext:
+      'La calle frente al taller está llena y un furgón de reparto bloquea el carril opuesto. Encaja el auto en un hueco paralelo apretado con menos de 55 cm de margen adelante y atrás.',
+    deliveryContext:
+      'Deja el auto centrado paralelo al cordón con margen repartido adelante y atrás para que el dueño pueda salir sin tocar el SUV delantero.',
+    mentorLiveTips: {
+      entry:
+        'Alinea tu eje trasero con el parachoques trasero del SUV delantero sin abrirte demasiado hacia el furgón de enfrente.',
+      rearPivot:
+        'En huecos justos gira a tope a la derecha solo hasta ~42°–45° y endereza rápido antes de morder el cordón.',
+      mirrors:
+        'Apenas tu parachoques delantero libre la esquina trasera del SUV, haz contragiro total a la izquierda.',
+      frontSweep:
+        'Vigila el barrido del frente contra el furgón estacionado en el carril opuesto mientras la trompa entra.',
+      exit:
+        'Usa un toque final de 1ª para centrar el vehículo con ~50 cm adelante y ~50 cm atrás.',
+    },
+  },
+  {
+    id: 'paralelo-izquierdo',
+    challengeId: 'paralelo-izquierdo',
+    slotName: 'Avenida 1 Sentido · Paralelo Izquierdo',
+    zoneBadge: 'ZONA 08 · PARALELO INVERTIDO',
+    receptionContext:
+      'El cliente estacionó por el costado izquierdo de la avenida de un sentido. Mete el vehículo paralelo sobre la vereda izquierda invirtiendo tus referencias de espejo.',
+    deliveryContext:
+      'Deja el auto paralelo al cordón izquierdo mirando hacia la derecha en sentido del tráfico.',
+    mentorLiveTips: {
+      entry:
+        'Ponte paralelo al auto delantero de la acera izquierda dejando ~60 cm de separación lateral.',
+      rearPivot:
+        'Regla de oro anti-confusión: en Reversa, gira el volante siempre hacia el lado del cordón — aquí es a la IZQUIERDA.',
+      mirrors:
+        'Mira tu espejo derecho para ubicar la esquina del auto de atrás y endereza a 0° en cuanto marques ~45°.',
+      frontSweep:
+        'Cuando tu esquina delantera izquierda libre el auto de adelante, contragira a tope a la DERECHA.',
+      exit:
+        'Centra paralelo al cordón izquierdo y endereza las ruedas delanteras antes de detenerte.',
+    },
+  },
+  {
+    id: 'bateria-columnas',
+    challengeId: 'bateria-columnas',
+    slotName: 'Box Subterráneo Nº 4 · Doble Columna',
+    zoneBadge: 'ZONA 09 · DOBLE PILAR 90°',
+    receptionContext:
+      'Un box subterráneo flanqueado por dos columnas de hormigón en la boca de entrada y autos estacionados enfrente. Entra de cola enhebrando el eje trasero exactamente al centro.',
+    deliveryContext:
+      'Estaciona de reversa bien centrado entre ambas columnas, dejando espacio libre para abrir las puertas sin golpear el hormigón.',
+    mentorLiveTips: {
+      entry:
+        'Avanza en 1ª hasta que tu hombro supere la columna derecha sin pegarte a los autos estacionados enfrente.',
+      rearPivot:
+        'En Reversa con giro total a la derecha, usa el espejo derecho para rodear la columna sin morder su esquina.',
+      mirrors:
+        'Apenas la cola cruce entre ambos pilares, chequea ambos espejos 50/50 para entrar equidistante.',
+      frontSweep:
+        'Vigila el barrido del parachoques delantero izquierdo contra la fila de autos de enfrente mientras giras.',
+      exit:
+        'Endereza a 0° en cuanto quedes paralelo a las líneas y retrocede suave hasta el tope trasero.',
+    },
+  },
+  {
+    id: 'callejon-k-reversa',
+    challengeId: 'callejon-k-reversa',
+    slotName: 'Patio Interior sin Salida · Muelle de Cola',
+    zoneBadge: 'ZONA 10 · VUELTA EN K',
+    receptionContext:
+      'Entras de frente a un patio cerrado sin radio para girar en U. Ejecuta una vuelta en K limpia esquivando el contenedor y el furgón, y mete el auto de cola al muelle.',
+    deliveryContext:
+      'Deja el auto de reversa en el muelle con la trompa mirando hacia la salida oeste del callejón.',
+    mentorLiveTips: {
+      entry:
+        'Avanza hasta el centro del patio evitando el furgón sur antes de iniciar el primer giro de la vuelta en K.',
+      rearPivot:
+        'Gira el volante al tope con el auto DETENIDO antes de soltar el embrague en cada cambio 1ª ↔ R.',
+      mirrors:
+        'Tras completar el giro de 180° mirando al Oeste, usa ambos espejos para alinear la cola con los muros del muelle.',
+      frontSweep:
+        'En el giro hacia arriba vigila el contenedor metálico; al retroceder en K2 cuida el furgón estacionado abajo.',
+      exit:
+        'Endereza a 0° antes de cruzar la boca del muelle y entra recto hasta el fondo.',
+    },
+  },
+  {
+    id: 'espina-45-reversa',
+    challengeId: 'espina-45-reversa',
+    slotName: 'Dársena Diagonal 45° de Reversa',
+    zoneBadge: 'ZONA 11 · ESPINA REVERSA',
+    receptionContext:
+      'Bahía en espina de pescado a 45° pensada para entrar de cola y salir directo a la avenida con visibilidad total. Alinea la cola entre ambos SUV sin rozar sus parachoques.',
+    deliveryContext:
+      'Deja el auto en diagonal a +45° con la trompa mirando hacia la salida de la avenida.',
+    mentorLiveTips: {
+      entry:
+        'Pasa el cajón libre por el centro del carril y detente un par de metros más allá antes de poner Reversa.',
+      rearPivot:
+        'En Reversa gira suavemente a la IZQUIERDA (~30°–32°) hasta alcanzar exactamente +45° respecto a la avenida.',
+      mirrors:
+        'Usa las líneas oblicuas amarillas en ambos espejos como rieles paralelos para entrar recto.',
+      frontSweep:
+        'Cuida que el morro no barra hacia el SUV derecho al iniciar el giro en reversa.',
+      exit:
+        'Detente antes de que el parachoques trasero toque el cordón superior; quedarás listo para salir de frente.',
+    },
+  },
+  {
+    id: 'porton-pasaje',
+    challengeId: 'porton-pasaje',
+    slotName: 'Pasaje Vecinal · Portón de Casa + Poste de Luz',
+    zoneBadge: 'ZONA 12 · PORTÓN DE CASA',
+    receptionContext:
+      'El cliente vive en el pasaje colindante al taller: debes entrar el auto de cola por un portón corredizo de 2,90 m esquivando la taza del árbol, los autos vecinos y el poste de luz pegado a la entrada.',
+    deliveryContext:
+      'Guarda el auto de reversa dentro del cobertizo de la casa con la trompa mirando al pasaje, listo para salir seguro a la mañana siguiente.',
+    mentorLiveTips: {
+      entry:
+        'Tienes dos técnicas reales: el “Gancho en J” Pro (abrir la trompa al hueco opuesto para entrar de una sola reversa) o la técnica Escuela en 2 pasos.',
+      rearPivot:
+        'Jamás intentes entrar de frente a un portón angosto desde un pasaje: la rueda trasera interior cortará camino directo contra el pilar de la reja.',
+      mirrors:
+        'Clava el espejo derecho en el poste de luz de hormigón al iniciar el giro y luego reparte 50/50 entre ambos pilares del portón.',
+      frontSweep:
+        'Si sientes que entraste cerrado hacia el árbol o el poste, frena y avanza 1 metro en 1ª contragirando para quedar 100% derecho frente al portón.',
+      exit:
+        'Cruza el rebaje de vereda con ruedas en 0° y velocidad suave hasta quedar centrado bajo el cobertizo.',
+    },
+  },
 ];
 
 export const WORKSHOP_PARKING_SLOTS_BY_ID = Object.fromEntries(

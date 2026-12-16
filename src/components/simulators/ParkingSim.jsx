@@ -8,10 +8,13 @@ import {
   Eye,
   EyeOff,
   Gamepad2,
+  Ghost,
   HelpCircle,
   Keyboard,
+  Pause,
+  Play,
   RotateCcw,
-  Route,
+  Sparkles,
   Star,
 } from 'lucide-react';
 import {
@@ -26,6 +29,7 @@ import {
   minDistancePolys,
   polysIntersect,
   rearAxleToBodyCenter,
+  sampleGhostFrame,
 } from '../../data/parkingChallenges';
 import { engineAudio } from '../../utils/engineAudio';
 
@@ -37,7 +41,11 @@ export default function ParkingSim({ engMode, isVisible, onMissionComplete, onOp
   const [challengeIdx, setChallengeIdx] = useState(0);
   const [vehicleId, setVehicleId] = useState('mazda3-sedan');
   const [showGuides, setShowGuides] = useState(true);
-  const [showIdealLine, setShowIdealLine] = useState(true);
+  const [ghostRouteMode, setGhostRouteMode] = useState('easy'); // 'easy' | 'perfect' | 'off'
+  const [ghostPlaying, setGhostPlaying] = useState(true);
+  const [ghostCoachTip, setGhostCoachTip] = useState('');
+  const ghostClockRef = useRef({ time: 0, holdEnd: 0, playing: true });
+  const showIdealLine = ghostRouteMode !== 'off';
   const [showHint, setShowHint] = useState(true);
   const [kbdActive, setKbdActive] = useState(false);
   const [completedMap, setCompletedMap] = useState({}); // { [challengeId]: { stars, bumps, shifts, latCm, angDeg } }
@@ -76,7 +84,25 @@ export default function ParkingSim({ engMode, isVisible, onMissionComplete, onOp
     [challenge],
   );
 
-  const idealTraj = useMemo(() => computeIdealTrajectory(challenge), [challenge]);
+  const idealTraj = useMemo(
+    () =>
+      computeIdealTrajectory(
+        challenge,
+        PARKING_VEHICLES[0],
+        ghostRouteMode === 'easy' ? 'easy' : 'perfect',
+      ),
+    [challenge, ghostRouteMode],
+  );
+
+  useEffect(() => {
+    ghostClockRef.current.playing = ghostPlaying;
+  }, [ghostPlaying]);
+
+  useEffect(() => {
+    ghostClockRef.current.time = 0;
+    ghostClockRef.current.holdEnd = 0;
+    setGhostCoachTip(idealTraj.frames?.[0]?.coachTip || challenge.hint || '');
+  }, [challenge.id, ghostRouteMode, idealTraj]);
 
   // Mutable simulation physics state (never triggers re-render on every frame)
   const simRef = useRef({
@@ -117,7 +143,15 @@ export default function ParkingSim({ engMode, isVisible, onMissionComplete, onOp
         nextChallenge.start.theta,
         nextVehicle,
       );
-      const initialGear = nextChallenge.id === 'paralelo' || nextChallenge.id === 'bateria-reversa' ? 'R' : '1';
+      const reverseStartIds = new Set([
+        'paralelo',
+        'bateria-reversa',
+        'paralelo-apretado',
+        'paralelo-izquierdo',
+        'bateria-columnas',
+        'espina-45-reversa',
+      ]);
+      const initialGear = reverseStartIds.has(nextChallenge.id) ? 'R' : '1';
       simRef.current = {
         rx: startAxle.rx,
         ry: startAxle.ry,
@@ -454,7 +488,25 @@ export default function ParkingSim({ engMode, isVisible, onMissionComplete, onOp
         s.settleTime = 0;
       }
 
-      // 5. Render Canvas 2D HiDPI
+      // 5. Advance Ghost Car clock & Render Canvas 2D HiDPI
+      let ghostFrame = null;
+      if (showIdealLine && idealTraj?.frames?.length) {
+        const gc = ghostClockRef.current;
+        const totalDur = idealTraj.totalDuration || 0.01;
+        if (gc.playing) {
+          if (gc.time < totalDur) {
+            gc.time = Math.min(totalDur, gc.time + dt);
+          } else {
+            gc.holdEnd += dt;
+            if (gc.holdEnd >= 1.2) {
+              gc.time = 0;
+              gc.holdEnd = 0;
+            }
+          }
+        }
+        ghostFrame = sampleGhostFrame(idealTraj, gc.time);
+      }
+
       drawScene({
         canvas: canvasRef.current,
         challenge,
@@ -463,6 +515,8 @@ export default function ParkingSim({ engMode, isVisible, onMissionComplete, onOp
         braking,
         obstaclePolys,
         idealTraj,
+        ghostFrame,
+        ghostRouteMode,
         evalRes,
         minDist,
         closestObs,
@@ -477,6 +531,9 @@ export default function ParkingSim({ engMode, isVisible, onMissionComplete, onOp
       if (hudTimer >= 0.07) {
         hudTimer = 0;
         setSteerDegUI(Number(s.steerDeg.toFixed(1)));
+        if (ghostFrame?.coachTip) {
+          setGhostCoachTip(ghostFrame.coachTip);
+        }
         setHud({
           speedKmh: Number((Math.abs(s.v) * 3.6).toFixed(1)),
           minDistCm: Math.round(minDist * 100),
@@ -498,7 +555,18 @@ export default function ParkingSim({ engMode, isVisible, onMissionComplete, onOp
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [challenge, vehicle, obstaclePolys, idealTraj, showGuides, showIdealLine, engMode, isVisible, onMissionComplete]);
+  }, [
+    challenge,
+    vehicle,
+    obstaclePolys,
+    idealTraj,
+    ghostRouteMode,
+    showGuides,
+    showIdealLine,
+    engMode,
+    isVisible,
+    onMissionComplete,
+  ]);
 
   const ack = computeAckermann(steerDegUI, vehicle);
   const steeringWheelDeg = Math.round(steerDegUI * vehicle.steerRatio);
@@ -588,13 +656,37 @@ export default function ParkingSim({ engMode, isVisible, onMissionComplete, onOp
               </button>
               <button
                 type="button"
-                className={`parking-mini-btn ${showIdealLine ? 'active' : ''}`}
-                onClick={() => setShowIdealLine((v) => !v)}
-                aria-pressed={showIdealLine}
-                title="Activar o desactivar la Línea Ideal paso a paso"
+                className={`parking-mini-btn ${ghostRouteMode === 'easy' ? 'active' : ''}`}
+                onClick={() => {
+                  setGhostRouteMode((m) => (m === 'easy' ? 'off' : 'easy'));
+                  setGhostPlaying(true);
+                }}
+                title="Ruta Fácil paso a paso con pausas de volante"
               >
-                <Route size={13} /> Línea ideal
+                <Sparkles size={13} /> Fantasma Fácil
               </button>
+              <button
+                type="button"
+                className={`parking-mini-btn ${ghostRouteMode === 'perfect' ? 'active' : ''}`}
+                onClick={() => {
+                  setGhostRouteMode((m) => (m === 'perfect' ? 'off' : 'perfect'));
+                  setGhostPlaying(true);
+                }}
+                title="Ruta Ideal continua con mínimos movimientos"
+              >
+                <Ghost size={13} /> Fantasma Ideal
+              </button>
+              {showIdealLine && (
+                <button
+                  type="button"
+                  className={`parking-mini-btn ${ghostPlaying ? 'active' : ''}`}
+                  onClick={() => setGhostPlaying((p) => !p)}
+                  title={ghostPlaying ? 'Pausar auto fantasma' : 'Reproducir auto fantasma'}
+                >
+                  {ghostPlaying ? <Pause size={13} /> : <Play size={13} />}
+                  {ghostPlaying ? 'Pausa' : 'Play'}
+                </button>
+              )}
               <button
                 type="button"
                 className={`parking-mini-btn ${showGuides ? 'active' : ''}`}
@@ -607,6 +699,23 @@ export default function ParkingSim({ engMode, isVisible, onMissionComplete, onOp
               </button>
             </div>
           </div>
+
+          {showIdealLine && ghostCoachTip && (
+            <div
+              style={{
+                padding: '6px 12px',
+                background: 'rgba(13, 19, 31, 0.92)',
+                borderBottom: '1px solid rgba(126, 227, 255, 0.25)',
+                fontSize: 12.2,
+                color: '#dce7f8',
+              }}
+            >
+              <strong style={{ color: ghostRouteMode === 'easy' ? '#6BF0B4' : '#7EE3FF', marginRight: 6 }}>
+                {ghostRouteMode === 'easy' ? '✦ Ruta Fácil:' : '★ Ruta Ideal:'}
+              </strong>
+              {ghostCoachTip}
+            </div>
+          )}
 
           {/* CANVAS VIEWPORT */}
           <div
@@ -918,6 +1027,8 @@ function drawScene({
   braking,
   obstaclePolys,
   idealTraj,
+  ghostFrame,
+  ghostRouteMode = 'perfect',
   evalRes,
   minDist,
   showGuides,
@@ -1050,6 +1161,11 @@ function drawScene({
     drawEngineeringICR(ctx, sim, vehicle, toX, toY, scale);
   }
 
+  // 6b. Translucent Animated Ghost Car (Mazda 3 reference)
+  if (showIdealLine && ghostFrame) {
+    drawSimGhostCar(ctx, ghostFrame, PARKING_VEHICLES[0], ghostRouteMode, toX, toY, scale);
+  }
+
   // 7. Player vehicle (exact real proportions!)
   drawPlayerCar(ctx, sim, vehicle, braking, toX, toY, scale);
 
@@ -1077,10 +1193,67 @@ function drawScene({
   ctx.restore();
 }
 
+function drawSimGhostCar(ctx, frame, vehicle, routeMode, toX, toY, scale) {
+  const ack = computeAckermann(frame.steerDeg, vehicle);
+  const isEasy = routeMode === 'easy';
+  const strokeMain = isEasy ? 'rgba(112, 242, 180, 0.92)' : 'rgba(218, 234, 255, 0.92)';
+  ctx.save();
+  ctx.translate(toX(frame.rx), toY(frame.ry));
+  ctx.rotate(frame.theta);
+
+  const rearX = -vehicle.rearOverhang * scale;
+  const frontX = (vehicle.wheelbase + vehicle.frontOverhang) * scale;
+  const totalL = vehicle.length * scale;
+  const halfW = (vehicle.width / 2) * scale;
+  const wheelW = 0.23 * scale;
+  const wheelL = 0.64 * scale;
+  const halfTrack = (vehicle.track / 2) * scale;
+  const wbPx = vehicle.wheelbase * scale;
+
+  const drawWheel = (wx, wy, deg) => {
+    ctx.save();
+    ctx.translate(wx, wy);
+    ctx.rotate((deg * Math.PI) / 180);
+    ctx.fillStyle = 'rgba(215, 226, 240, 0.46)';
+    ctx.strokeStyle = strokeMain;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(-wheelL / 2, -wheelW / 2, wheelL, wheelW, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  };
+  drawWheel(0, -halfTrack, 0);
+  drawWheel(0, halfTrack, 0);
+  drawWheel(wbPx, -halfTrack, ack.leftDeg);
+  drawWheel(wbPx, halfTrack, ack.rightDeg);
+
+  ctx.fillStyle = isEasy ? 'rgba(165, 232, 206, 0.28)' : 'rgba(200, 214, 232, 0.30)';
+  ctx.strokeStyle = strokeMain;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([7, 4]);
+  ctx.beginPath();
+  ctx.roundRect(rearX, -halfW, totalL, halfW * 2, 10);
+  ctx.fill();
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (frame.gear === 'R') {
+    ctx.fillStyle = 'rgba(255, 214, 92, 0.88)';
+    ctx.fillRect(rearX - 2, -halfW * 0.75, 4, halfW * 0.42);
+    ctx.fillRect(rearX - 2, halfW * 0.33, 4, halfW * 0.42);
+  } else {
+    ctx.fillStyle = 'rgba(195, 242, 255, 0.88)';
+    ctx.fillRect(frontX - 2, -halfW * 0.78, 4, halfW * 0.45);
+    ctx.fillRect(frontX - 2, halfW * 0.33, 4, halfW * 0.45);
+  }
+  ctx.restore();
+}
+
 function drawRoadMarkings(ctx, challenge, toX, toY, scale) {
   const m = challenge.markings;
   ctx.save();
-  if (m.type === 'parallel') {
+  if (m.type === 'parallel' || m.type === 'parallel-left') {
     ctx.strokeStyle = 'rgba(255, 253, 249, 0.25)';
     ctx.lineWidth = 2.5;
     ctx.setLineDash([14, 14]);
@@ -1118,10 +1291,10 @@ function drawRoadMarkings(ctx, challenge, toX, toY, scale) {
     } else {
       ctx.fillRect(toX(9.85), toY(1.18), 1.7 * scale, 0.16 * scale);
     }
-  } else if (m.type === 'diagonal-45') {
+  } else if (m.type === 'diagonal-45' || m.type === 'diagonal-45-rev') {
     ctx.strokeStyle = 'rgba(224, 163, 58, 0.55)';
     ctx.lineWidth = 2.2;
-    const ang = -Math.PI / 4;
+    const ang = m.type === 'diagonal-45-rev' ? Math.PI / 4 : -Math.PI / 4;
     const offsets = [-1.9, 1.9];
     m.centersX.forEach((cx) => {
       offsets.forEach((off) => {
@@ -1135,6 +1308,47 @@ function drawRoadMarkings(ctx, challenge, toX, toY, scale) {
     ctx.fillStyle = 'rgba(255,253,249,0.16)';
     ctx.font = '700 12px "JetBrains Mono", monospace';
     ctx.fillText('CARRIL ÚNICO ➔', toX(1.2), toY(10.5));
+  } else if (m.type === 'alley-dock') {
+    ctx.strokeStyle = 'rgba(224, 163, 58, 0.55)';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.moveTo(toX(m.dockX), toY(m.dockTopY));
+    ctx.lineTo(toX(m.dockX), toY(m.dockBottomY));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(255,253,249,0.16)';
+    ctx.font = '700 11px "JetBrains Mono", monospace';
+    ctx.fillText('PATIO DE VUELTA EN K', toX(6.5), toY(7.4));
+  } else if (m.type === 'house-driveway') {
+    ctx.fillStyle = 'rgba(255, 253, 249, 0.05)';
+    ctx.fillRect(toX(0), toY(m.curbY), challenge.worldW * scale, (m.gateY - m.curbY) * scale);
+    ctx.fillStyle = 'rgba(79, 209, 255, 0.09)';
+    ctx.fillRect(toX(m.gateLeftX), toY(m.curbY), (m.gateRightX - m.gateLeftX) * scale, (m.gateY - m.curbY) * scale);
+    ctx.strokeStyle = 'rgba(255, 253, 249, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([12, 12]);
+    ctx.beginPath();
+    ctx.moveTo(toX(0.5), toY(m.pasajeCenterY));
+    ctx.lineTo(toX(challenge.worldW - 0.5), toY(m.pasajeCenterY));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#E0A33A';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(toX(0), toY(m.curbY));
+    ctx.lineTo(toX(m.gateLeftX), toY(m.curbY));
+    ctx.moveTo(toX(m.gateRightX), toY(m.curbY));
+    ctx.lineTo(toX(challenge.worldW), toY(m.curbY));
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(130, 232, 190, 0.75)';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.moveTo(toX(m.gateLeftX), toY(m.gateY));
+    ctx.lineTo(toX(m.gateRightX), toY(m.gateY));
+    ctx.stroke();
+    ctx.setLineDash([]);
   } else if (m.type === 'garage-L') {
     ctx.strokeStyle = 'rgba(224, 163, 58, 0.45)';
     ctx.lineWidth = 2;
