@@ -5594,3 +5594,787 @@
     height: 66px;
   }
 }
+
+
+/* ============================================================================
+ * EXPANSIÓN TUERCA (#1 DUELOS NOCTURNOS 1V1 CAT & MOUSE, #2 SALA DYNO & SLIDERS,
+ * #6 PERSONALIZACIÓN ESTÉTICA EN VIVO)
+ * ============================================================================ */
+
+.pg-subtabs {
+  flex-wrap: wrap;
+}
+
+/* -------------------- SALA DE DINAMÓMETRO (DYNOJET BENCH) -------------------- */
+.dyno-room-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dyno-top-bench {
+  display: grid;
+  grid-template-columns: 292px 1fr;
+  gap: 12px;
+}
+
+.dyno-roller-card,
+.dyno-chart-card {
+  background: #0d1320;
+  border: 1.5px solid #26344e;
+  border-radius: 10px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.dyno-roller-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--f-mono, monospace);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #9fb2cf;
+}
+
+.dyno-roller-head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dyno-roller-canvas {
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  background: radial-gradient(circle at 50% 50%, #172236 0%, #090d15 88%);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.dyno-live-readout {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: #121a2b;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 7px;
+  padding: 6px 8px;
+}
+
+.dyno-live-readout small {
+  display: block;
+  font-family: var(--f-mono, monospace);
+  font-size: 9px;
+  color: #94a3b8;
+}
+
+.dyno-live-readout strong {
+  font-family: var(--f-mono, monospace);
+  font-size: 12.5px;
+}
+
+.dyno-run-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1.5px solid #ff6b4a;
+  background: linear-gradient(90deg, #e13d1f, #f97316);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(249, 115, 22, 0.28);
+}
+
+.dyno-run-btn.running {
+  background: #1e293b;
+  border-color: #94a3b8;
+  box-shadow: none;
+}
+
+.dyno-metrics-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dyno-metric-pill {
+  background: #131c2e;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+
+.dyno-metric-pill small {
+  display: block;
+  font-family: var(--f-mono, monospace);
+  font-size: 9px;
+  color: #94a3b8;
+}
+
+.dyno-metric-pill strong {
+  display: block;
+  font-family: var(--f-mono, monospace);
+  font-size: 14px;
+  color: #ff6b4a;
+}
+
+.dyno-metric-pill .dyno-at {
+  font-size: 10.5px;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.dyno-metric-pill em {
+  font-style: normal;
+  font-family: var(--f-mono, monospace);
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.dyno-metric-pill em.pos {
+  color: #4cd98b;
+}
+
+.dyno-metric-pill em.neg {
+  color: #f59e0b;
+}
+
+.dyno-chart-canvas {
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.dyno-characters-header h4 {
+  margin: 2px 0 3px;
+  font-size: 13.8px;
+  color: #f2b824;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dyno-characters-header p {
+  margin: 0;
+  font-size: 12px;
+  color: #b9c6dc;
+}
+
+.dyno-characters-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.dyno-char-card {
+  background: #131b2c;
+  border: 1.5px solid #283652;
+  border-radius: 9px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dyno-char-card.equipped {
+  border-color: #4cd98b;
+  background: rgba(76, 217, 139, 0.09);
+}
+
+.dyno-char-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.dyno-char-card h5 {
+  margin: 0;
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.dyno-tradeoff-line {
+  font-size: 11.4px;
+  line-height: 1.38;
+  color: #d1dced;
+}
+
+.dyno-tradeoff-line.pro span {
+  color: #4cd98b;
+  font-weight: 800;
+}
+
+.dyno-tradeoff-line.con span {
+  color: #f59e0b;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* -------------------- REGLAJE FINO (4 SLIDERS MECÁNICOS) -------------------- */
+.pg-setup-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pg-sliders-card {
+  background: #111724;
+  border: 1px solid var(--ag-border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.pg-sliders-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.pg-sliders-head h4 {
+  margin: 0 0 3px;
+  font-size: 14px;
+  color: #f2b824;
+}
+
+.pg-sliders-head p {
+  margin: 0;
+  font-size: 12px;
+  color: #b7c4da;
+}
+
+.pg-reset-setup-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid #38486a;
+  background: #192338;
+  color: #dbe7fb;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pg-sliders-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pg-slider-box {
+  background: #161f31;
+  border: 1px solid #293652;
+  border-radius: 8px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pg-slider-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.2px;
+}
+
+.pg-slider-val {
+  font-family: var(--f-mono, monospace);
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #4fd1ff;
+  background: rgba(79, 209, 255, 0.14);
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+
+.pg-slider-box input[type='range'] {
+  width: 100%;
+  accent-color: #f2b824;
+  cursor: pointer;
+}
+
+.pg-slider-box small {
+  font-size: 11px;
+  line-height: 1.35;
+  color: #bcc8dd;
+}
+
+/* -------------------- CABINA ESTÉTICA, LLANTAS & AERO (#6) -------------------- */
+.pg-visuals-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.pg-visual-stage-card {
+  display: grid;
+  grid-template-columns: 1fr 290px;
+  gap: 14px;
+  align-items: center;
+  background: linear-gradient(135deg, #121a2b 0%, #0b101b 100%);
+  border: 1.5px solid rgba(79, 209, 255, 0.35);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.pg-visual-stage-copy h4 {
+  margin: 4px 0;
+  font-size: 15px;
+}
+
+.pg-visual-stage-copy p {
+  margin: 0 0 9px;
+  font-size: 12px;
+  color: #c2cee3;
+  line-height: 1.4;
+}
+
+.pg-flame-test-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 107, 74, 0.7);
+  background: rgba(255, 107, 74, 0.18);
+  color: #ffd8cf;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.pg-visual-stage-canvas-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 50%, #1c2840 0%, #090d15 88%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 9px;
+  padding: 6px;
+}
+
+.pg-visual-cat-card {
+  background: #111724;
+  border: 1px solid var(--ag-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.pg-visual-cat-card h5 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #f2b824;
+}
+
+.pg-visual-items-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pg-visual-item {
+  background: #161f30;
+  border: 1.5px solid #28344e;
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pg-visual-item.equipped {
+  border-color: #4cd98b;
+  background: rgba(76, 217, 139, 0.1);
+}
+
+.pg-visual-item.boss-locked {
+  border-color: rgba(242, 184, 36, 0.35);
+  opacity: 0.88;
+}
+
+.pg-visual-item-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.pg-color-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 2px solid rgba(255, 255, 255, 0.32);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.pg-color-swatch.oem {
+  background: linear-gradient(135deg, #cbd5e1 0%, #475569 100%);
+}
+
+.pg-visual-item-titles strong {
+  display: block;
+  font-size: 11.8px;
+  line-height: 1.28;
+}
+
+.pg-visual-item-titles small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  font-family: var(--f-mono, monospace);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.pg-visual-item-titles small.trophy-hint {
+  color: #fbbf24;
+}
+
+.pg-visual-item-titles small.trophy-won {
+  color: #4cd98b;
+}
+
+/* -------------------- DUELOS NOCTURNOS 1V1 CAT & MOUSE (#1) -------------------- */
+.pilot-mode-switch button.rivals-tab.active {
+  background: linear-gradient(90deg, #dc2626, #ea580c);
+  color: #ffffff;
+}
+
+.rivals-strip-bar {
+  background: linear-gradient(90deg, rgba(220, 38, 38, 0.2), #0b1019 52%);
+  border-bottom-color: rgba(249, 115, 22, 0.4);
+}
+
+.rivals-night-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--f-mono, monospace);
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(220, 38, 38, 0.26);
+  border: 1px solid rgba(251, 146, 60, 0.6);
+  color: #ffedd5;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pilot-duel-gap-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 4px 11px;
+  border-radius: 9px;
+  font-family: var(--f-mono, monospace);
+  min-width: 116px;
+  background: rgba(18, 12, 18, 0.92);
+  border: 1.5px solid #fb923c;
+}
+
+.pilot-duel-gap-box.leading {
+  border-color: #4cd98b;
+  box-shadow: 0 0 12px rgba(76, 217, 139, 0.28);
+}
+
+.pilot-duel-gap-box.chasing {
+  border-color: #ff6b4a;
+}
+
+.pilot-duel-gap-box small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  color: #cbd5e1;
+}
+
+.pilot-duel-gap-box strong {
+  font-size: 15px;
+  line-height: 1.15;
+  color: #ffffff;
+}
+
+.pilot-duel-gap-box em {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 800;
+  color: #7ee3ff;
+}
+
+.touge-duel-overlay-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 38;
+  background: rgba(5, 8, 14, 0.8);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+
+.touge-duel-card {
+  width: min(680px, 96vw);
+  max-height: 88dvh;
+  overflow-y: auto;
+  background: linear-gradient(155deg, #131b2c 0%, #0b101b 100%);
+  border: 2px solid #f97316;
+  border-radius: 14px;
+  padding: 16px 18px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.touge-duel-card.verdict.win {
+  border-color: #4cd98b;
+}
+
+.touge-duel-card.verdict.lose {
+  border-color: #ef4444;
+}
+
+.touge-duel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.touge-duel-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--f-mono, monospace);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #fdba74;
+}
+
+.touge-duel-beaten-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--f-mono, monospace);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(76, 217, 139, 0.18);
+  border: 1px solid rgba(76, 217, 139, 0.55);
+  color: #86efac;
+}
+
+.touge-verdict-stamp {
+  font-family: var(--f-mono, monospace);
+  font-size: 12px;
+  font-weight: 900;
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+
+.touge-verdict-stamp.win {
+  background: rgba(76, 217, 139, 0.22);
+  border: 1px solid #4cd98b;
+  color: #a7f3d0;
+}
+
+.touge-verdict-stamp.lose {
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid #ef4444;
+  color: #fecaca;
+}
+
+.touge-duel-boss-row {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  gap: 14px;
+  align-items: center;
+}
+
+.touge-duel-portrait {
+  width: 112px;
+  height: 128px;
+  object-fit: cover;
+  object-position: top center;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  background: #0a0f18;
+}
+
+.touge-duel-copy h3 {
+  margin: 0 0 2px;
+  font-size: 19px;
+  color: #ffffff;
+}
+
+.touge-duel-team {
+  display: block;
+  font-size: 12px;
+  color: #94a3b8;
+  margin-bottom: 8px;
+}
+
+.touge-duel-team strong {
+  color: #f2b824;
+}
+
+.touge-duel-quote {
+  margin: 0 0 9px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+  border-left: 3px solid #f97316;
+  font-size: 12.8px;
+  line-height: 1.45;
+  color: #e2e8f0;
+}
+
+.touge-duel-intel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.8px;
+  color: #cbd5e1;
+}
+
+.touge-duel-intel em {
+  font-style: normal;
+  color: #4cd98b;
+  font-weight: 700;
+}
+
+.touge-duel-role-picker > span {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+  margin-bottom: 6px;
+}
+
+.touge-role-btns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.touge-role-btns button {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1.5px solid #2b3956;
+  background: #141d2f;
+  color: #dbe6f8;
+  text-align: left;
+  cursor: pointer;
+}
+
+.touge-role-btns button.active {
+  border-color: #f97316;
+  background: rgba(249, 115, 22, 0.16);
+}
+
+.touge-role-btns button strong {
+  display: block;
+  font-size: 12.5px;
+  margin-bottom: 2px;
+}
+
+.touge-role-btns button small {
+  font-size: 10.8px;
+  color: #b7c4da;
+  line-height: 1.3;
+}
+
+.touge-verdict-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.touge-verdict-stats > div {
+  background: #141e30;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 7px;
+  padding: 6px 9px;
+}
+
+.touge-verdict-stats small {
+  display: block;
+  font-family: var(--f-mono, monospace);
+  font-size: 9px;
+  color: #94a3b8;
+}
+
+.touge-verdict-stats strong {
+  font-family: var(--f-mono, monospace);
+  font-size: 12.5px;
+}
+
+.touge-trophy-unlock-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: rgba(76, 217, 139, 0.14);
+  border: 1px solid rgba(76, 217, 139, 0.55);
+  color: #d1fae5;
+  font-size: 12px;
+}
+
+.touge-duel-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 900px) {
+  .dyno-top-bench,
+  .dyno-characters-grid,
+  .pg-sliders-grid,
+  .pg-visual-stage-card,
+  .pg-visual-items-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .touge-duel-boss-row,
+  .touge-role-btns,
+  .touge-verdict-stats,
+  .dyno-metrics-row {
+    grid-template-columns: 1fr;
+  }
+
+  .touge-duel-portrait {
+    width: 84px;
+    height: 96px;
+  }
+}

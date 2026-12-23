@@ -7,9 +7,11 @@ import {
   Flame,
   Flag,
   GraduationCap,
+  Moon,
   Play,
   RotateCcw,
   ShoppingBag,
+  Swords,
   Wind,
   Wrench,
   XCircle,
@@ -39,9 +41,12 @@ import ProjectGarageModal from './components/game/ProjectGarageModal';
 import PilotAcademyStage from './components/game/PilotAcademyStage';
 import {
   DEFAULT_GARAGE_STATE,
+  DEFAULT_VISUAL_SPEC,
+  FINE_TUNE_DEFAULTS,
   PROJECT_CARS,
   normalizeGarageState,
 } from './data/projectGarageData';
+import { TOUGE_RIVALS } from './data/tougeRivalsData';
 import { DRIFT_TRACKS, TOUGE_TRACKS } from './data/tougeTracksData';
 import { getTodayDateKey } from './utils/tougeGhostCodec';
 import { workshopAudio } from './utils/workshopAudio';
@@ -239,6 +244,7 @@ export default function App() {
   const [curveStars, setCurveStars] = useState(() => saved?.curveStars || {});
   const [tougeStars, setTougeStars] = useState(() => saved?.tougeStars || {});
   const [dailyCompletedDates, setDailyCompletedDates] = useState(() => saved?.dailyCompletedDates || {});
+  const [defeatedRivals, setDefeatedRivals] = useState(() => saved?.defeatedRivals || []);
   const [garageState, setGarageState] = useState(() => {
     const norm = normalizeGarageState(saved?.garageState);
     return {
@@ -259,7 +265,8 @@ export default function App() {
   // Global modals & pilot sub-mode
   const [marketOpen, setMarketOpen] = useState(false);
   const [garageOpen, setGarageOpen] = useState(false);
-  const [pilotInitMode, setPilotInitMode] = useState('licenses'); // 'licenses' | 'daily'
+  const [pilotInitMode, setPilotInitMode] = useState('licenses'); // 'licenses' | 'drift' | 'daily' | 'rivals'
+  const [pilotReturnStage, setPilotReturnStage] = useState('title');
   const [academyModal, setAcademyModal] = useState({ open: false, moduleId: null, initialTab: null });
 
   const activeCaseId = caseQueue[0] || ALL_CASES[0].id;
@@ -290,7 +297,7 @@ export default function App() {
       localStorage.setItem(
         SAVE_KEY,
         JSON.stringify({
-          stage: stage === 'free_parking' || stage === 'pilot_academy' ? 'title' : stage,
+          stage: stage === 'free_parking' || stage === 'pilot_academy' ? pilotReturnStage || 'title' : stage,
           caseQueue,
           dayNumber,
           casesAttendedToday,
@@ -309,6 +316,7 @@ export default function App() {
           curveStars,
           tougeStars,
           dailyCompletedDates,
+          defeatedRivals,
           garageState,
           mentorLevel,
           safetyIncidents,
@@ -320,6 +328,7 @@ export default function App() {
     }
   }, [
     stage,
+    pilotReturnStage,
     caseQueue,
     dayNumber,
     casesAttendedToday,
@@ -338,6 +347,7 @@ export default function App() {
     curveStars,
     tougeStars,
     dailyCompletedDates,
+    defeatedRivals,
     garageState,
     mentorLevel,
     safetyIncidents,
@@ -437,9 +447,31 @@ export default function App() {
         ...(prev.unlockedUpgrades || {}),
         [carId]: prev.unlockedUpgrades?.[carId] || { tires: 0, brakes: 0, suspension: 0, power: 0, drivetrain: 0 },
       },
+      engineCharacters: {
+        ...(prev.engineCharacters || {}),
+        [carId]: prev.engineCharacters?.[carId] || 'balanced_oem',
+      },
+      unlockedCharacters: {
+        ...(prev.unlockedCharacters || {}),
+        [carId]: prev.unlockedCharacters?.[carId] || ['balanced_oem'],
+      },
       setups: {
         ...prev.setups,
-        [carId]: prev.setups?.[carId] || { balance: 'neutral', finalDrive: 'balanced' },
+        [carId]: prev.setups?.[carId] || { balance: 'neutral', finalDrive: 'balanced', ...FINE_TUNE_DEFAULTS },
+      },
+      visuals: {
+        ...(prev.visuals || {}),
+        [carId]: prev.visuals?.[carId] || { ...DEFAULT_VISUAL_SPEC },
+      },
+      unlockedVisuals: {
+        ...(prev.unlockedVisuals || {}),
+        [carId]: prev.unlockedVisuals?.[carId] || [
+          'paints:factory',
+          'rims:oem',
+          'calipers:silver',
+          'headlights:warm_oem',
+          'exhaustAero:oem',
+        ],
       },
     }));
   };
@@ -470,9 +502,32 @@ export default function App() {
     });
   };
 
+  const handleBuyOrEquipCharacter = (carId, charId, cost) => {
+    if (cost > 0 && cash < cost) return;
+    if (cost > 0) setCash((c) => Math.max(0, c - cost));
+    setGarageState((prev) => {
+      const curList = prev.unlockedCharacters?.[carId] || ['balanced_oem'];
+      return {
+        ...prev,
+        engineCharacters: {
+          ...(prev.engineCharacters || {}),
+          [carId]: charId,
+        },
+        unlockedCharacters: {
+          ...(prev.unlockedCharacters || {}),
+          [carId]: Array.from(new Set([...curList, charId])),
+        },
+      };
+    });
+  };
+
   const handleUpdateCarSetup = (carId, setupKey, value) => {
     setGarageState((prev) => {
-      const curSet = prev.setups?.[carId] || { balance: 'neutral', finalDrive: 'balanced' };
+      const curSet = prev.setups?.[carId] || {
+        balance: 'neutral',
+        finalDrive: 'balanced',
+        ...FINE_TUNE_DEFAULTS,
+      };
       return {
         ...prev,
         setups: {
@@ -481,6 +536,32 @@ export default function App() {
         },
       };
     });
+  };
+
+  const handleBuyOrEquipVisual = (carId, categoryKey, stateField, itemId, cost) => {
+    if (cost > 0 && cash < cost) return;
+    if (cost > 0) setCash((c) => Math.max(0, c - cost));
+    const token = `${categoryKey}:${itemId}`;
+    setGarageState((prev) => {
+      const curVis = prev.visuals?.[carId] || { ...DEFAULT_VISUAL_SPEC };
+      const curUnl = prev.unlockedVisuals?.[carId] || [];
+      return {
+        ...prev,
+        visuals: {
+          ...(prev.visuals || {}),
+          [carId]: { ...curVis, [stateField]: itemId },
+        },
+        unlockedVisuals: {
+          ...(prev.unlockedVisuals || {}),
+          [carId]: Array.from(new Set([...curUnl, token])),
+        },
+      };
+    });
+  };
+
+  const handleRivalDefeated = (rival) => {
+    if (!rival?.id) return;
+    setDefeatedRivals((prev) => (prev.includes(rival.id) ? prev : [...prev, rival.id]));
   };
 
   const resetFullCareer = () => {
@@ -703,12 +784,13 @@ export default function App() {
               onClick={() => {
                 workshopAudio.setEnabled(true);
                 workshopAudio.silenceEngine();
+                setPilotReturnStage(stage === 'pilot_academy' ? 'title' : stage);
                 setPilotInitMode('licenses');
                 setStage('pilot_academy');
               }}
-              title="Academia de Piloto: 8 Pistas con Subidas/Bajadas, Escuela de Derrape, Marchas 1ª-6ª y Reto Diario"
+              title="Academia de Piloto: 8 Pistas con Subidas/Bajadas, Escuela de Derrape, Duelos 1v1 y Reto Diario"
             >
-              <Flag size={13} /> Piloto &amp; Drift ({totalTougeStars}/{(TOUGE_TRACKS.length + DRIFT_TRACKS.length) * 3}★)
+              <Flag size={13} /> Piloto &amp; Touge ({totalTougeStars}/{(TOUGE_TRACKS.length + DRIFT_TRACKS.length) * 3}★)
             </button>
 
             <button
@@ -775,6 +857,7 @@ export default function App() {
                   className="anime-btn-accent"
                   onClick={() => {
                     workshopAudio.setEnabled(true);
+                    setPilotReturnStage('title');
                     setPilotInitMode('licenses');
                     setStage('pilot_academy');
                   }}
@@ -785,9 +868,24 @@ export default function App() {
                 <button
                   type="button"
                   className="anime-btn-ghost"
+                  style={{ borderColor: 'rgba(255, 94, 58, 0.78)', color: '#ffd9cf', background: 'rgba(255, 94, 58, 0.14)' }}
+                  onClick={() => {
+                    workshopAudio.setEnabled(true);
+                    setPilotReturnStage('title');
+                    setPilotInitMode('rivals');
+                    setStage('pilot_academy');
+                  }}
+                >
+                  <Swords size={15} /> Duelos Touge 1v1 ({defeatedRivals.length}/{TOUGE_RIVALS.length} Jefes)
+                </button>
+
+                <button
+                  type="button"
+                  className="anime-btn-ghost"
                   style={{ borderColor: 'rgba(192, 132, 252, 0.7)', color: '#efd8ff' }}
                   onClick={() => {
                     workshopAudio.setEnabled(true);
+                    setPilotReturnStage('title');
                     setPilotInitMode('drift');
                     setStage('pilot_academy');
                   }}
@@ -800,6 +898,7 @@ export default function App() {
                   className="anime-btn-ghost title-daily-btn"
                   onClick={() => {
                     workshopAudio.setEnabled(true);
+                    setPilotReturnStage('title');
                     setPilotInitMode('daily');
                     setStage('pilot_academy');
                   }}
@@ -812,7 +911,7 @@ export default function App() {
                   className="anime-btn-ghost"
                   onClick={() => setGarageOpen(true)}
                 >
-                  <Wrench size={15} /> Garaje Proyecto ({garageState.ownedCars.length}/{PROJECT_CARS.length})
+                  <Wrench size={15} /> Garaje &amp; Sala Dyno ({garageState.ownedCars.length}/{PROJECT_CARS.length})
                 </button>
 
                 <button
@@ -1143,12 +1242,25 @@ export default function App() {
                 style={{ color: '#171920', borderColor: '#8d8574', background: '#e3dbc8' }}
                 onClick={() => setGarageOpen(true)}
               >
-                <Flame size={15} /> Mejorar Auto Proyecto
+                <Flame size={15} /> Garaje &amp; Sala Dyno
+              </button>
+              <button
+                type="button"
+                className="anime-btn-ghost"
+                style={{ color: '#ffe5dc', borderColor: '#c2410c', background: '#1e1624' }}
+                onClick={() => {
+                  workshopAudio.setEnabled(true);
+                  setPilotReturnStage('day_ledger');
+                  setPilotInitMode('rivals');
+                  setStage('pilot_academy');
+                }}
+              >
+                <Moon size={15} /> Salir al Touge Nocturno 1v1 ({defeatedRivals.length}/{TOUGE_RIVALS.length})
               </button>
               <button
                 type="button"
                 className="anime-btn-primary"
-                style={{ flex: 1 }}
+                style={{ flex: 1, minWidth: 220 }}
                 onClick={handlePayDailyLedgerAndContinue}
               >
                 Pagar Gastos y Abrir Día {dayNumber + 1} →
@@ -1228,6 +1340,7 @@ export default function App() {
           phase="practice"
           challengeId={currentCase.parkingChallengeId}
           vehicleId={currentCase.vehicleId}
+          garageState={garageState}
           mentorSprites={ANIME_MENTOR}
           mentorLevel={mentorLevel}
           hasAckermannPerk={hasAckermannPerk}
@@ -1238,6 +1351,7 @@ export default function App() {
           onUpdateParkingStar={handleUpdateParkingStar}
           onUpdateCurveStar={handleUpdateCurveStar}
           onOpenPilotAcademy={() => {
+            setPilotReturnStage('title');
             setPilotInitMode('licenses');
             setStage('pilot_academy');
           }}
@@ -1245,19 +1359,22 @@ export default function App() {
         />
       )}
 
-      {/* ==================== FULLSCREEN PILOT ACADEMY, DYNAMIC RACING LINE & DAILY TOUGE ==================== */}
+      {/* ==================== FULLSCREEN PILOT ACADEMY, 1V1 NIGHT TOUGE & DAILY TOUGE ==================== */}
       {stage === 'pilot_academy' && (
         <PilotAcademyStage
           initialSubMode={pilotInitMode}
           garageState={garageState}
           tougeStars={tougeStars}
           dailyCompletedDates={dailyCompletedDates}
+          defeatedRivals={defeatedRivals}
           mentorSprites={ANIME_MENTOR}
+          clientSprites={ANIME_CLIENTS}
           onEarnTrackReward={handleEarnTrackReward}
           onUpdateTougeStar={handleUpdateTougeStar}
           onMarkDailyCompleted={handleMarkDailyCompleted}
+          onRivalDefeated={handleRivalDefeated}
           onOpenGarage={() => setGarageOpen(true)}
-          onBack={() => setStage('title')}
+          onBack={() => setStage(pilotReturnStage || 'title')}
         />
       )}
 
@@ -1267,16 +1384,22 @@ export default function App() {
         onClose={() => setGarageOpen(false)}
         cash={cash}
         garageState={garageState}
+        defeatedRivals={defeatedRivals}
         mentorSprites={ANIME_MENTOR}
         animeBays={ANIME_BAYS}
         onBuyCar={handleBuyProjectCar}
         onSelectActiveCar={handleSelectActiveCar}
         onBuyOrEquipUpgrade={handleBuyOrEquipUpgrade}
+        onBuyOrEquipCharacter={handleBuyOrEquipCharacter}
         onUpdateSetup={handleUpdateCarSetup}
+        onBuyOrEquipVisual={handleBuyOrEquipVisual}
         onLaunchPilotTrack={() => {
           setGarageOpen(false);
-          setPilotInitMode('licenses');
-          setStage('pilot_academy');
+          if (stage !== 'pilot_academy') {
+            setPilotReturnStage(stage === 'day_ledger' ? 'day_ledger' : 'title');
+            setPilotInitMode('licenses');
+            setStage('pilot_academy');
+          }
         }}
       />
       <ToolMarketModal

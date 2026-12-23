@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
+  Award,
   Check,
+  CheckCircle2,
   Compass,
   Copy,
   Disc3,
@@ -11,10 +14,14 @@ import {
   Gamepad2,
   Gauge,
   Ghost,
+  Moon,
   Mountain,
+  Play,
   RotateCcw,
   Share2,
+  Shield,
   SkipForward,
+  Swords,
   Trophy,
   Wind,
   Wrench,
@@ -30,7 +37,12 @@ import {
   drawRealisticGhostCar,
   drawRealisticTopDownCar,
 } from '../../utils/carBodyRenderer';
-import { PROJECT_CARS, computeEffectiveCarSpec } from '../../data/projectGarageData';
+import {
+  PROJECT_CARS,
+  computeEffectiveCarSpec,
+  evaluateTorqueShapeAtRpm,
+} from '../../data/projectGarageData';
+import { TOUGE_RIVALS } from '../../data/tougeRivalsData';
 import {
   DRIFT_TRACKS,
   LICENSE_TIERS,
@@ -67,22 +79,100 @@ function loadTougeRecords() {
   }
 }
 
+function pickRivalGear(speedKmh, carSpec) {
+  const maxArr = carSpec.gearMaxKmh || [46, 80, 116, 152, 190];
+  const labels = carSpec.gears || ['1', '2', '3', '4', '5'];
+  for (let i = 0; i < maxArr.length; i++) {
+    if (speedKmh <= maxArr[i] * 0.89) return labels[i];
+  }
+  return labels[labels.length - 1];
+}
+
+function sampleIdealLineAtDist(track, sDist, latOffsetM = 0) {
+  const pts = track.idealLine;
+  const spine = track.spine;
+  const n = pts.length;
+  if (n === 0) return { idx: 0, x: 0, y: 0, angle: 0, curvature: 0, signedLat: 0 };
+
+  if (sDist <= 0) {
+    const sp0 = spine[0];
+    const maxLat = track.roadWidth * 0.5 - 1.35;
+    return {
+      idx: 0,
+      x: pts[0].x + sp0.nx * latOffsetM,
+      y: pts[0].y + sp0.ny * latOffsetM,
+      angle: pts[0].angle,
+      curvature: pts[0].curvature || 0,
+      signedLat: (pts[0].latNorm || 0) * maxLat + latOffsetM,
+    };
+  }
+
+  const last = pts[n - 1];
+  if (sDist >= last.dist) {
+    const spL = spine[n - 1];
+    const maxLat = track.roadWidth * 0.5 - 1.35;
+    return {
+      idx: n - 1,
+      x: last.x + spL.nx * latOffsetM,
+      y: last.y + spL.ny * latOffsetM,
+      angle: last.angle,
+      curvature: last.curvature || 0,
+      signedLat: (last.latNorm || 0) * maxLat + latOffsetM,
+    };
+  }
+
+  let lo = 0;
+  let hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (pts[mid].dist <= sDist) lo = mid;
+    else hi = mid;
+  }
+
+  const a = pts[lo];
+  const b = pts[hi];
+  const span = Math.max(1e-4, b.dist - a.dist);
+  const t = Math.max(0, Math.min(1, (sDist - a.dist) / span));
+
+  let dAng = b.angle - a.angle;
+  while (dAng > Math.PI) dAng -= Math.PI * 2;
+  while (dAng < -Math.PI) dAng += Math.PI * 2;
+
+  const sp = spine[lo];
+  const baseX = a.x + (b.x - a.x) * t;
+  const baseY = a.y + (b.y - a.y) * t;
+  const maxLat = track.roadWidth * 0.5 - 1.35;
+  const idealLat = ((a.latNorm || 0) + ((b.latNorm || 0) - (a.latNorm || 0)) * t) * maxLat;
+
+  return {
+    idx: lo,
+    x: baseX + sp.nx * latOffsetM,
+    y: baseY + sp.ny * latOffsetM,
+    angle: a.angle + dAng * t,
+    curvature: (a.curvature || 0) + ((b.curvature || 0) - (a.curvature || 0)) * t,
+    signedLat: idealLat + latOffsetM,
+  };
+}
+
 export default function PilotAcademyStage({
-  initialSubMode = 'licenses', // 'licenses' | 'drift' | 'daily'
+  initialSubMode = 'licenses', // 'licenses' | 'drift' | 'daily' | 'rivals'
   initialTrackId = null,
   garageState,
   tougeStars = {},
   dailyCompletedDates = {},
+  defeatedRivals = [],
   mentorSprites = {},
+  clientSprites = {},
   onEarnTrackReward,
   onUpdateTougeStar,
   onMarkDailyCompleted,
+  onRivalDefeated,
   onOpenGarage,
   onBack,
 }) {
   const audioState = useSyncExternalStore(workshopAudio.subscribe, workshopAudio.getState);
 
-  const [subMode, setSubMode] = useState(initialSubMode); // 'licenses' | 'drift' | 'daily'
+  const [subMode, setSubMode] = useState(initialSubMode); // 'licenses' | 'drift' | 'daily' | 'rivals'
   const [licenseFilter, setLicenseFilter] = useState('ALL'); // 'ALL' | 'B' | 'A' | 'S'
   const [trackIdx, setTrackIdx] = useState(() => {
     if (initialTrackId) {
@@ -92,8 +182,15 @@ export default function PilotAcademyStage({
     return 0;
   });
   const [driftIdx, setDriftIdx] = useState(0);
-  // In Drift School, lend Kenji's RWD AE86 by default if player only owns a FWD car so anyone can learn RWD drifting right away!
   const [useLoanerDriftCar, setUseLoanerDriftCar] = useState(true);
+
+  // #1 Night Touge 1v1 Boss Ladder state
+  const [rivalIdx, setRivalIdx] = useState(() => {
+    const firstUnbeaten = TOUGE_RIVALS.findIndex((r) => !defeatedRivals.includes(r.id));
+    return firstUnbeaten >= 0 ? firstUnbeaten : 0;
+  });
+  const [duelRole, setDuelRole] = useState('chaser'); // 'chaser' (Atacar) | 'leader' (Defender)
+  const [duelIntroOpen, setDuelIntroOpen] = useState(() => initialSubMode === 'rivals');
 
   const [transmissionMode, setTransmissionMode] = useState('MT'); // 'MT' | 'AT'
   const [lineAssistMode, setLineAssistMode] = useState('dynamic'); // 'dynamic' | 'apex_only' | 'off'
@@ -127,12 +224,25 @@ export default function PilotAcademyStage({
 
   const isDaily = subMode === 'daily';
   const isDrift = subMode === 'drift';
+  const isRivalDuel = subMode === 'rivals';
 
-  const track = isDaily
-    ? dailyChallenge.track
-    : isDrift
-      ? DRIFT_TRACKS[driftIdx] || DRIFT_TRACKS[0]
-      : TOUGE_TRACKS[trackIdx] || TOUGE_TRACKS[0];
+  const activeRival = TOUGE_RIVALS[rivalIdx] || TOUGE_RIVALS[0];
+
+  const rivalNightTrack = useMemo(() => {
+    const base = TOUGE_TRACKS.find((t) => t.id === activeRival.trackId) || TOUGE_TRACKS[0];
+    return {
+      ...base,
+      environment: base.environment === 'night_wet_touge' ? 'night_wet_touge' : 'night_touge',
+    };
+  }, [activeRival]);
+
+  const track = isRivalDuel
+    ? rivalNightTrack
+    : isDaily
+      ? dailyChallenge.track
+      : isDrift
+        ? DRIFT_TRACKS[driftIdx] || DRIFT_TRACKS[0]
+        : TOUGE_TRACKS[trackIdx] || TOUGE_TRACKS[0];
 
   const garageCarSpec = useMemo(() => {
     const carId = garageState?.activeCarId || 'mazda3-bp';
@@ -155,18 +265,22 @@ export default function PilotAcademyStage({
     return garageCarSpec;
   }, [isDaily, isDrift, useLoanerDriftCar, dailyChallenge, garageCarSpec, schoolAe86Spec]);
 
-  const hasTurboSound =
-    activeCarSpec.id === 'volvo-245-turbo' || (activeCarSpec.upgrades?.power || 0) >= 2;
+  const hasTurboSound = Boolean(
+    activeCarSpec.hasTurboWhistle ||
+      activeCarSpec.id === 'volvo-245-turbo' ||
+      (activeCarSpec.upgrades?.power || 0) >= 2,
+  );
 
   const surfaceMuMul = isDaily ? dailyChallenge.condition.muMul : 1.0;
 
-  // Dynamic Radio Touge FM scene per track atmosphere!
+  // Dynamic Radio Touge FM scene per mode & atmosphere
   const musicSceneKey = useMemo(() => {
+    if (isRivalDuel) return activeRival.order >= 4 ? 'verdict' : 'touge_night';
     if (isDrift) return 'drift';
     if (track.environment === 'night_touge' || track.environment === 'night_wet_touge') return 'touge_night';
     if (track.environment === 'sunset_mountain') return 'touge_mountain';
     return 'touge_day';
-  }, [isDrift, track.environment]);
+  }, [isRivalDuel, activeRival.order, isDrift, track.environment]);
 
   useEffect(() => {
     workshopAudio.setSceneMusic(musicSceneKey);
@@ -177,16 +291,22 @@ export default function PilotAcademyStage({
     [track, activeCarSpec, surfaceMuMul],
   );
 
+  const rivalProfile = useMemo(
+    () => computeDynamicIdealProfile(track, activeRival.carSpec, 1.0),
+    [track, activeRival],
+  );
+
   const kenjiGhost = useMemo(() => {
+    if (isRivalDuel) return null;
     if (isDaily) return dailyChallenge.kenjiGhost;
     return buildKenjiGhostForTrack(track, activeCarSpec, surfaceMuMul, isDrift ? 0.88 : 0.95);
-  }, [isDaily, isDrift, dailyChallenge, track, activeCarSpec, surfaceMuMul]);
+  }, [isRivalDuel, isDaily, isDrift, dailyChallenge, track, activeCarSpec, surfaceMuMul]);
 
   const recordKey = isDaily ? `daily_${todayKey}` : track.id;
   const savedRecord = tougeRecords[recordKey] || null;
 
   const activeGhostTraj = useMemo(() => {
-    if (ghostMode === 'off' || isDrift) return null;
+    if (ghostMode === 'off' || isDrift || isRivalDuel) return null;
     if (ghostMode === 'rival' && rivalGhost && rivalGhost.trackId === track.id) {
       return rivalGhost;
     }
@@ -199,7 +319,7 @@ export default function PilotAcademyStage({
       };
     }
     return kenjiGhost;
-  }, [ghostMode, isDrift, rivalGhost, track.id, savedRecord, kenjiGhost]);
+  }, [ghostMode, isDrift, isRivalDuel, rivalGhost, track.id, savedRecord, kenjiGhost]);
 
   const activeGhostCarSpec = useMemo(() => {
     if (ghostMode === 'rival' && rivalGhost?.carId) {
@@ -234,6 +354,8 @@ export default function PilotAcademyStage({
     handbrakeActive: false,
     lugging: false,
     shiftAlert: false,
+    turboSpoolPct: 0,
+    slipstreamActive: false,
     gripPct: 100,
     driftDeg: 0,
     driftPts: 0,
@@ -243,6 +365,11 @@ export default function PilotAcademyStage({
     apexTotal: track.apexes.length,
     elapsed: 0,
     ghostDelta: null,
+    duelGapM: 0,
+    duelGapSec: 0,
+    duelPlayerAhead: false,
+    dirtyHits: 0,
+    duelOutcome: null,
     coach: track.hint,
     mentorMood: 'point',
     won: null,
@@ -277,6 +404,23 @@ export default function PilotAcademyStage({
     steerRightBtn: false,
   });
 
+  const rivalRef = useRef({
+    active: false,
+    sDist: 0,
+    spineIdx: 0,
+    v: 0,
+    latOffsetM: 0,
+    rx: 0,
+    ry: 0,
+    cx: 0,
+    cy: 0,
+    theta: 0,
+    steerDeg: 0,
+    gear: '1',
+    braking: false,
+    signedLat: 0,
+  });
+
   const simRef = useRef({
     rx: 0,
     ry: 0,
@@ -285,6 +429,12 @@ export default function PilotAcademyStage({
     yawRate: 0,
     v: 0,
     steerDeg: 0,
+    turboSpool: 0,
+    backfireTimer: 0,
+    slipstreamActive: false,
+    dirtyHits: 0,
+    lastCarBumpAt: 0,
+    duelOutcome: null,
     driftAngleRad: 0,
     driftPts: 0,
     activeSlidePts: 0,
@@ -344,15 +494,64 @@ export default function PilotAcademyStage({
     setSectorToast(null);
     setLastShareCode('');
 
-    const startAxle = bodyCenterToRearAxle(track.start.cx, track.start.cy, track.start.theta, activeCarSpec);
+    const chaserIdx = Math.min(track.spine.length - 1, 4);
+    const leaderIdx = Math.min(track.spine.length - 12, 16);
+
+    let playerStartCx = track.start.cx;
+    let playerStartCy = track.start.cy;
+    let playerStartTheta = track.start.theta;
+    let playerStartSpineIdx = chaserIdx;
+
+    if (isRivalDuel) {
+      const pIdx = duelRole === 'leader' ? leaderIdx : chaserIdx;
+      const rIdx = duelRole === 'leader' ? chaserIdx : leaderIdx;
+      const pIdeal = track.idealLine[pIdx] || track.spine[pIdx];
+      playerStartCx = pIdeal.x;
+      playerStartCy = pIdeal.y;
+      playerStartTheta = pIdeal.angle;
+      playerStartSpineIdx = pIdx;
+
+      const rSample = sampleIdealLineAtDist(track, track.idealLine[rIdx]?.dist || 0, 0);
+      const rAxle = bodyCenterToRearAxle(rSample.x, rSample.y, rSample.angle, activeRival.carSpec);
+      rivalRef.current = {
+        active: true,
+        sDist: track.idealLine[rIdx]?.dist || 0,
+        spineIdx: rIdx,
+        v: 0,
+        latOffsetM: 0,
+        rx: rAxle.rx,
+        ry: rAxle.ry,
+        cx: rSample.x,
+        cy: rSample.y,
+        theta: rSample.angle,
+        steerDeg: 0,
+        gear: '1',
+        braking: false,
+        signedLat: rSample.signedLat,
+      };
+    } else {
+      rivalRef.current = { active: false, sDist: 0, spineIdx: 0, v: 0, latOffsetM: 0 };
+    }
+
+    const startAxle = bodyCenterToRearAxle(playerStartCx, playerStartCy, playerStartTheta, activeCarSpec);
+    const initGapM = isRivalDuel
+      ? (track.spine[playerStartSpineIdx]?.dist || 0) - (track.spine[rivalRef.current.spineIdx]?.dist || 0)
+      : 0;
+
     simRef.current = {
       rx: startAxle.rx,
       ry: startAxle.ry,
-      theta: track.start.theta,
-      velTheta: track.start.theta,
+      theta: playerStartTheta,
+      velTheta: playerStartTheta,
       yawRate: 0,
       v: 0,
       steerDeg: 0,
+      turboSpool: 0,
+      backfireTimer: 0,
+      slipstreamActive: false,
+      dirtyHits: 0,
+      lastCarBumpAt: 0,
+      duelOutcome: null,
       driftAngleRad: 0,
       driftPts: 0,
       activeSlidePts: 0,
@@ -370,9 +569,9 @@ export default function PilotAcademyStage({
       shiftCooldown: 0,
       autoShiftCooldown: 0,
       moneyShiftFlash: 0,
-      camX: track.start.cx,
-      camY: track.start.cy,
-      spineIdx: 0,
+      camX: playerStartCx,
+      camY: playerStartCy,
+      spineIdx: playerStartSpineIdx,
       maxProgress: 0,
       elapsed: 0,
       startedDriving: false,
@@ -398,8 +597,8 @@ export default function PilotAcademyStage({
       speedKmh: 0,
       rpm: activeCarSpec.idleRpm,
       gearLabel: activeCarSpec.gears[0] || '1',
-      gradePct: track.spine[0]?.gradePct || 0,
-      elevM: Math.round(track.spine[0]?.elevM || 0),
+      gradePct: track.spine[playerStartSpineIdx]?.gradePct || 0,
+      elevM: Math.round(track.spine[playerStartSpineIdx]?.elevM || 0),
       progressPct: 0,
       brakeTempC: 65,
       brakeFade: false,
@@ -407,6 +606,8 @@ export default function PilotAcademyStage({
       handbrakeActive: false,
       lugging: false,
       shiftAlert: false,
+      turboSpoolPct: 0,
+      slipstreamActive: false,
       gripPct: 100,
       driftDeg: 0,
       driftPts: 0,
@@ -416,11 +617,31 @@ export default function PilotAcademyStage({
       apexTotal: track.apexes.length,
       elapsed: 0,
       ghostDelta: null,
-      coach: isDaily ? `${dailyChallenge.condition.desc} (${track.hint})` : track.hint,
+      duelGapM: Number(initGapM.toFixed(1)),
+      duelGapSec: Number((initGapM / 12).toFixed(2)),
+      duelPlayerAhead: initGapM > 0,
+      dirtyHits: 0,
+      duelOutcome: null,
+      coach: isRivalDuel
+        ? duelRole === 'chaser'
+          ? `¡Duelo Cat & Mouse vs ${activeRival.carSpec.shortName}! Aprovecha su REBUFO y adelántalo limpio antes de la meta.`
+          : `¡Sales en PUNTA! Defiende la trazada sin dejar que ${activeRival.carSpec.shortName} te supere antes de la meta.`
+        : isDaily
+          ? `${dailyChallenge.condition.desc} (${track.hint})`
+          : track.hint,
       mentorMood: 'point',
       won: null,
     });
-  }, [track, activeCarSpec, isDaily, dailyChallenge, releaseAllTouchControls]);
+  }, [
+    track,
+    activeCarSpec,
+    isRivalDuel,
+    duelRole,
+    activeRival,
+    isDaily,
+    dailyChallenge,
+    releaseAllTouchControls,
+  ]);
 
   useEffect(() => {
     resetRun();
@@ -429,11 +650,11 @@ export default function PilotAcademyStage({
     };
   }, [resetRun]);
 
-  // Manual Sequential Gear Shift with realistic mechanical + blow-off / rev-match acoustics
+  // Manual Sequential Gear Shift with blow-off / rev-match acoustics & downshift backfire flame!
   const shiftGear = useCallback(
     (delta) => {
       const s = simRef.current;
-      if (s.won) return;
+      if (s.won || s.duelOutcome) return;
       workshopAudio.ensureDrivingMusic(musicSceneKey);
       const maxIdx = activeCarSpec.gears.length - 1;
       const nextIdx = Math.max(0, Math.min(maxIdx, s.gearIdx + delta));
@@ -452,6 +673,13 @@ export default function PilotAcademyStage({
       const prevRpm = s.rpm;
       s.gearIdx = nextIdx;
       s.shiftCooldown = 0.09;
+      if (
+        delta < 0 &&
+        prevRpm > activeCarSpec.redlineRpm * 0.62 &&
+        (activeCarSpec.visuals?.exhaustAeroId !== 'oem' || activeCarSpec.engineCharacterId !== 'balanced_oem')
+      ) {
+        s.backfireTimer = 0.24;
+      }
       setGearIdxUI(nextIdx);
       workshopAudio.playGearShift({ dir: delta, rpm: prevRpm, hasTurbo: hasTurboSound });
     },
@@ -467,14 +695,20 @@ export default function PilotAcademyStage({
     [activeCarSpec.maxSteerDeg],
   );
 
-  // Keyboard Controls:
-  // W / ↑ = Gas | S / ↓ = Foot Brake | SPACE / B / H = HANDBRAKE (Freno de Mano!)
-  // A/D / ←/→ = Steer | E / Shift = Upshift | Q / Ctrl = Downshift | N = Next Radio Track
   useEffect(() => {
     const onKeyDown = (e) => {
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
+
+      if (isRivalDuel && duelIntroOpen && (k === 'enter' || k === ' ')) {
+        e.preventDefault();
+        workshopAudio.playToolSfx('ignition_on');
+        workshopAudio.ensureDrivingMusic(musicSceneKey);
+        setDuelIntroOpen(false);
+        return;
+      }
+
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'w', 'a', 's', 'd'].includes(k)) {
         e.preventDefault();
         workshopAudio.ensureDrivingMusic(musicSceneKey);
@@ -537,7 +771,16 @@ export default function PilotAcademyStage({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [shiftGear, transmissionMode, setSteerImmediate, resetRun, releaseAllTouchControls, musicSceneKey]);
+  }, [
+    isRivalDuel,
+    duelIntroOpen,
+    shiftGear,
+    transmissionMode,
+    setSteerImmediate,
+    resetRun,
+    releaseAllTouchControls,
+    musicSceneKey,
+  ]);
 
   const handleWheelPointerDown = (e) => {
     e.preventDefault();
@@ -609,7 +852,7 @@ export default function PilotAcademyStage({
     },
   });
 
-  // ==================== MAIN 60FPS SIM-CADE MOMENTUM, DRIFT & SOUND LOOP ====================
+  // ==================== MAIN 60FPS SIM-CADE MOMENTUM, DYNO TORQUE, DRIFT & 1V1 DUEL LOOP ====================
   useEffect(() => {
     let rafId;
     let lastTime = performance.now();
@@ -620,15 +863,19 @@ export default function PilotAcademyStage({
       lastTime = now;
 
       const s = simRef.current;
+      const rv = rivalRef.current;
       const inp = inputRef.current;
-      const gasPressed = inp.gasKey || inp.gasBtn;
-      const brakePressed = inp.brakeKey || inp.brakeBtn;
-      const ebrakePressed = inp.ebrakeKey || inp.ebrakeBtn;
-      const leftPressed = inp.leftKey || inp.steerLeftBtn;
-      const rightPressed = inp.rightKey || inp.steerRightBtn;
+      const raceLocked = Boolean(s.won || s.duelOutcome || (isRivalDuel && duelIntroOpen));
 
-      // Movement-reactive transient sounds: Handbrake ratchet & high-RPM exhaust overrun pop!
-      if (!s.won) {
+      const gasPressed = !raceLocked && (inp.gasKey || inp.gasBtn);
+      const brakePressed = !raceLocked && (inp.brakeKey || inp.brakeBtn);
+      const ebrakePressed = !raceLocked && (inp.ebrakeKey || inp.ebrakeBtn);
+      const leftPressed = !raceLocked && (inp.leftKey || inp.steerLeftBtn);
+      const rightPressed = !raceLocked && (inp.rightKey || inp.steerRightBtn);
+
+      if (s.backfireTimer > 0) s.backfireTimer = Math.max(0, s.backfireTimer - dt);
+
+      if (!raceLocked) {
         if (ebrakePressed && !s.prevEbrake) {
           s.handbrakeUsed = true;
           workshopAudio.playHandbrake(true);
@@ -641,10 +888,16 @@ export default function PilotAcademyStage({
           s.prevGas &&
           !gasPressed &&
           s.rpm > activeCarSpec.redlineRpm * 0.77 &&
-          now - s.lastPopAt > 650
+          now - s.lastPopAt > 620
         ) {
           s.lastPopAt = now;
           workshopAudio.playExhaustPop();
+          if (
+            activeCarSpec.visuals?.exhaustAeroId !== 'oem' ||
+            activeCarSpec.engineCharacterId !== 'balanced_oem'
+          ) {
+            s.backfireTimer = 0.25;
+          }
         }
         s.prevGas = gasPressed;
       }
@@ -653,30 +906,29 @@ export default function PilotAcademyStage({
       if (s.autoShiftCooldown > 0) s.autoShiftCooldown = Math.max(0, s.autoShiftCooldown - dt);
       if (s.moneyShiftFlash > 0) s.moneyShiftFlash = Math.max(0, s.moneyShiftFlash - dt);
 
-      // 1. Progressive Speed-Sensitive Steering + Realistic Caster Self-Aligning Counter-Steer!
+      // 1. Progressive Speed-Sensitive Steering + Realistic Caster Self-Aligning Counter-Steer
       const speedKmhNow = s.v * 3.6;
       const highSpeedDamp = Math.max(0.58, 1 - (speedKmhNow / 210) * 0.42);
       const baseSteerRate = (74 + activeCarSpec.turnResponse * 5.6) * highSpeedDamp;
       const currentBeta = s.v > 1.8 ? normalizeAngle(s.theta - s.velTheta) : 0;
 
-      if (!s.won) {
+      if (!raceLocked) {
         if (leftPressed || rightPressed) {
           const dir = leftPressed ? -1 : 1;
-          // Slightly gentler near 0° center so straight-line micro-corrections feel surgical, faster when counter-steering!
           const isCounterSteer = Math.abs(currentBeta) > 0.14 && Math.sign(dir) === -Math.sign(currentBeta);
           const nearCenterMul = Math.abs(s.steerDeg) < 6 && !isCounterSteer ? 0.78 : isCounterSteer ? 1.38 : 1.05;
-          const dynamicMaxSteer = activeCarSpec.maxSteerDeg * (speedKmhNow > 95 && Math.abs(currentBeta) < 0.15 ? 0.76 : 1.0);
+          const dynamicMaxSteer =
+            activeCarSpec.maxSteerDeg * (speedKmhNow > 95 && Math.abs(currentBeta) < 0.15 ? 0.76 : 1.0);
           s.steerDeg = Math.max(
             -dynamicMaxSteer,
             Math.min(dynamicMaxSteer, s.steerDeg + dir * baseSteerRate * nearCenterMul * dt),
           );
         } else if (!wheelDragRef.current.active && s.v > 0.7) {
-          // Real caster aligns front wheels toward velocity vector (-beta) during a drift, or 0° in clean grip!
           const casterTargetDeg =
             Math.abs(currentBeta) > 0.1
               ? Math.max(
                   -activeCarSpec.maxSteerDeg * 0.82,
-                  Math.min(activeCarSpec.maxSteerDeg * 0.82, (-currentBeta * 180) / Math.PI * 0.75),
+                  Math.min(activeCarSpec.maxSteerDeg * 0.82, ((-currentBeta * 180) / Math.PI) * 0.75),
                 )
               : 0;
           const diff = casterTargetDeg - s.steerDeg;
@@ -695,16 +947,15 @@ export default function PilotAcademyStage({
       const gradeRad = Math.atan(gradePct / 100);
       const camberRad = ((sp.camberDeg || 0) * Math.PI) / 180;
 
-      // 3. Automatic Transmission Assist ('AT') with shift SFX
+      // 3. Automatic Transmission Assist ('AT')
       const gearMaxArr = activeCarSpec.gearMaxKmh;
       const curGearMaxKmh = gearMaxArr[s.gearIdx] || 50;
 
-      if (!s.won && transmissionMode === 'AT' && s.autoShiftCooldown <= 0) {
+      if (!raceLocked && transmissionMode === 'AT' && s.autoShiftCooldown <= 0) {
         const rpmEst = Math.max(
           activeCarSpec.idleRpm,
           (speedKmhNow / Math.max(10, curGearMaxKmh)) * activeCarSpec.redlineRpm,
         );
-        // Hold 2nd/3rd gear slightly higher while actively drifting so RWD doesn't bog mid-slide!
         const upshiftThresh = Math.abs(currentBeta) > 0.22 ? 0.96 : 0.91;
         if (rpmEst >= activeCarSpec.redlineRpm * upshiftThresh && s.gearIdx < gearMaxArr.length - 1) {
           s.gearIdx += 1;
@@ -723,10 +974,9 @@ export default function PilotAcademyStage({
         }
       }
 
-      // 4. Engine RPM, Torque Band & Longitudinal Forces
+      // 4. Shared Dyno Torque Curve + Real Turbo Lag Spool + Aerodynamic Slipstream!
       const activeGearMaxKmh = gearMaxArr[s.gearIdx] || 50;
       const rawRpm = ((s.v * 3.6) / Math.max(12, activeGearMaxKmh)) * activeCarSpec.redlineRpm;
-      // In RWD drift under throttle, rear wheelspin raises RPM slightly above ground speed!
       const driftWheelspinRpm =
         activeCarSpec.drivetrain === 'rwd' && gasPressed && Math.abs(currentBeta) > 0.18 ? 850 : 0;
       const clutchSlipRpm = s.gearIdx === 0 && gasPressed ? Math.max(2400, rawRpm) : rawRpm + driftWheelspinRpm;
@@ -736,21 +986,43 @@ export default function PilotAcademyStage({
       const isLugging = gasPressed && s.gearIdx >= 1 && s.rpm < activeCarSpec.torquePeakLow * 0.85;
       const hitRevLimiter = gasPressed && s.rpm >= activeCarSpec.redlineRpm * 0.992;
 
-      let torqueCurveMul = 1.0;
-      if (hitRevLimiter) {
-        torqueCurveMul = 0.05;
-      } else if (s.rpm < activeCarSpec.torquePeakLow) {
-        const frac = Math.max(
-          0,
-          (s.rpm - activeCarSpec.idleRpm) / Math.max(400, activeCarSpec.torquePeakLow - activeCarSpec.idleRpm),
-        );
-        torqueCurveMul = Math.min(1, 0.5 + activeCarSpec.lowTorqueBoost + frac * 0.5);
-      } else if (s.rpm > activeCarSpec.torquePeakHigh) {
-        const over =
-          (s.rpm - activeCarSpec.torquePeakHigh) /
-          Math.max(300, activeCarSpec.redlineRpm - activeCarSpec.torquePeakHigh);
-        torqueCurveMul = Math.max(0.85, 1.0 - over * 0.13);
+      if (hitRevLimiter && activeCarSpec.visuals?.exhaustAeroId !== 'oem') {
+        s.backfireTimer = Math.max(s.backfireTimer, 0.14);
       }
+
+      // Real Turbo Lag Spool State (0..1)
+      const lagSec = activeCarSpec.turboLagSec || 0;
+      if (lagSec > 0.05) {
+        if (gasPressed && !hitRevLimiter) {
+          const exhaustFlow = s.rpm >= 3300 ? 1.0 : 0.36 + 0.64 * Math.max(0, (s.rpm - 1400) / 1900);
+          const spoolCap = s.rpm >= 3200 ? 1.0 : 0.45 + 0.55 * Math.max(0, (s.rpm - 1400) / 1800);
+          s.turboSpool = Math.min(spoolCap, s.turboSpool + (exhaustFlow / lagSec) * dt);
+        } else {
+          s.turboSpool = Math.max(0, s.turboSpool - dt * 2.35);
+        }
+      } else {
+        s.turboSpool = gasPressed ? 1 : 0;
+      }
+
+      const peakCharRef = Math.max(
+        0.92,
+        activeCarSpec.engineCharacter?.highPowerMul || 1.0,
+        activeCarSpec.engineCharacter?.midTorqueMul || 1.0,
+      );
+      const dynoTorqueShape = evaluateTorqueShapeAtRpm(s.rpm, activeCarSpec) / peakCharRef;
+      const turboSpoolFactor = lagSec > 0.1 ? 0.75 + 0.28 * s.turboSpool : 1.0;
+      const torqueCurveMul = hitRevLimiter ? 0.05 : dynoTorqueShape * turboSpoolFactor;
+
+      // Check Slipstream (Rebufo) behind Rival Boss in 1v1 Duel!
+      let slipstreamNow = false;
+      if (isRivalDuel && rv.active && s.startedDriving && !raceLocked) {
+        const gapBehindRivalM = (track.spine[rv.spineIdx]?.dist || 0) - posEval.spinePt.dist;
+        const latAlignment = Math.abs(posEval.signedLat - (rv.signedLat || 0));
+        if (gapBehindRivalM >= 3.8 && gapBehindRivalM <= 20.0 && latAlignment <= 2.25 && s.v > 12.0) {
+          slipstreamNow = true;
+        }
+      }
+      s.slipstreamActive = slipstreamNow;
 
       const firstGearMax = gearMaxArr[0] || 44;
       const gearLeverage = Math.pow(firstGearMax / activeGearMaxKmh, 0.62);
@@ -762,10 +1034,12 @@ export default function PilotAcademyStage({
         ? Math.max(0.6, 1 - (s.brakeTempC - activeCarSpec.fadeTempC) / 230)
         : 1.0;
 
-      if (!s.won) {
+      if (!raceLocked) {
         const gravLong = -G * Math.sin(gradeRad);
-        const slideScrubDrag = Math.abs(Math.sin(currentBeta)) * (gasPressed && activeCarSpec.drivetrain === 'rwd' ? 1.55 : 3.1);
-        const aeroRollingDrag = 0.22 + 0.00046 * s.v * s.v + (posEval.offRoad ? 2.0 : 0) + slideScrubDrag;
+        const slideScrubDrag =
+          Math.abs(Math.sin(currentBeta)) * (gasPressed && activeCarSpec.drivetrain === 'rwd' ? 1.55 : 3.1);
+        const aeroDragCoeff = slipstreamNow ? 0.0003 : 0.00046;
+        const aeroRollingDrag = 0.22 + aeroDragCoeff * s.v * s.v + (posEval.offRoad ? 2.0 : 0) + slideScrubDrag;
 
         if (brakePressed) {
           const brakeForce = activeCarSpec.brakeDecel * fadeEfficiency + (ebrakePressed ? 2.2 : 0);
@@ -776,16 +1050,16 @@ export default function PilotAcademyStage({
             s.brakeTempC = Math.min(460, s.brakeTempC + heatRate * dt);
           }
         } else if (ebrakePressed) {
-          // Handbrake alone locks rear wheels (moderate decel, zero front disc overheating!)
           axCommand = -4.2 + gravLong - aeroRollingDrag;
           const coolRate = (12 + s.v * 0.8) * activeCarSpec.coolingMul;
           s.brakeTempC = Math.max(60, s.brakeTempC - coolRate * dt);
         } else if (gasPressed) {
-          // Forward thrust projected onto velocity direction cos(beta)
+          const slipstreamBoost = slipstreamNow ? 1.09 : 1.0;
           const driveAcc =
             activeCarSpec.peakAccelMs2 *
             Math.min(1.34, gearLeverage * 1.16) *
             torqueCurveMul *
+            slipstreamBoost *
             Math.max(0.55, Math.cos(currentBeta * 0.7));
           axCommand = driveAcc + gravLong - aeroRollingDrag;
           const coolRate = (11 + s.v * 0.72) * activeCarSpec.coolingMul;
@@ -807,15 +1081,15 @@ export default function PilotAcademyStage({
         s.v *= Math.max(0, 1 - 2.6 * dt);
       }
 
-      if (s.v > 0.35 && !s.startedDriving) {
+      if ((s.v > 0.35 || (isRivalDuel && gasPressed)) && !s.startedDriving && !raceLocked) {
         s.startedDriving = true;
         if (typeof window !== 'undefined' && window.innerWidth < 820) {
           setMentorOpen(false);
         }
       }
-      if (s.startedDriving && !s.won) s.elapsed += dt;
+      if (s.startedDriving && !raceLocked) s.elapsed += dt;
 
-      // ==================== 5. 2D MOMENTUM, HANDBRAKE & COUNTER-STEER DRIFT PHYSICS ====================
+      // ==================== 5. 2D MOMENTUM, FINE-TUNE BRAKE BIAS & DRIFT PHYSICS ====================
       const trackMu = (track.surfaceMuMul || 1.0) * surfaceMuMul;
       const muLocal = posEval.offRoad ? 0.48 : activeCarSpec.mu * trackMu;
       const crestFactor =
@@ -826,8 +1100,9 @@ export default function PilotAcademyStage({
       const maxLatAccel = Math.max(3.2, (muLocal + camberGripBonus) * G * crestFactor);
 
       const steerRad = (s.steerDeg * Math.PI) / 180;
-      // Light foot braking (trail-braking) transfers weight onto front tires -> +12% turn-in bite!
-      const trailBrakeBite = brakePressed && !ebrakePressed && s.v > 4 ? 1.12 : 1.0;
+      const brakeRotBonus = activeCarSpec.brakeRotationBoost || 0;
+      const trailBrakeBite =
+        brakePressed && !ebrakePressed && s.v > 4 ? 1.12 + Math.max(-0.08, brakeRotBonus * 0.65) : 1.0;
       const ackYawRate = (s.v / activeCarSpec.wheelbase) * Math.tan(steerRad) * trailBrakeBite;
       const desiredAy = Math.abs(s.v * ackYawRate);
 
@@ -847,42 +1122,51 @@ export default function PilotAcademyStage({
         s.velTheta = s.theta;
         s.yawRate = ackYawRate;
         s.driftAngleRad = 0;
-      } else if (!s.won) {
+      } else if (!raceLocked) {
         const beta = normalizeAngle(s.theta - s.velTheta);
         const absBeta = Math.abs(beta);
         const isRwd = activeCarSpec.drivetrain === 'rwd';
 
-        // RWD Power-Over initiation or continuation under throttle in lower gears
         const rwdPowerOver =
           isRwd &&
           gasPressed &&
           !posEval.offRoad &&
           ((absBeta > 0.12 && s.gearIdx <= 3) ||
-            (Math.abs(s.steerDeg) > activeCarSpec.maxSteerDeg * 0.58 && s.gearIdx <= 1 && s.rpm > activeCarSpec.torquePeakLow));
+            (Math.abs(s.steerDeg) > activeCarSpec.maxSteerDeg * 0.58 &&
+              s.gearIdx <= 1 &&
+              s.rpm > activeCarSpec.torquePeakLow));
+
+        // Rearward brake bias (<58%) lets aggressive trail-braking initiate rotation on corner entry!
+        const rearBiasTrailRotate =
+          brakePressed &&
+          !ebrakePressed &&
+          brakeRotBonus > 0.05 &&
+          Math.abs(s.steerDeg) > activeCarSpec.maxSteerDeg * 0.42 &&
+          s.v > 8.5;
 
         if (ebrakePressed && s.v > 3.0) {
-          // HANDBRAKE REAR LOCK: swings tail out cleanly in direction of steering (or existing slide)!
           const swingDir =
             Math.abs(s.steerDeg) > 2.5 ? Math.sign(s.steerDeg) : absBeta > 0.05 ? Math.sign(beta) : 1;
-          const ebrakeKick = swingDir * Math.min(1.65, 0.55 + (Math.abs(s.steerDeg) / activeCarSpec.maxSteerDeg) * 1.15);
+          const ebrakeKick =
+            swingDir * Math.min(1.65, 0.55 + (Math.abs(s.steerDeg) / activeCarSpec.maxSteerDeg) * 1.15);
           const targetYaw = ackYawRate * 1.25 + ebrakeKick - beta * 1.15;
           s.yawRate += (targetYaw - s.yawRate) * Math.min(1, dt * 11);
-          // Velocity vector turns much slower while rear tires are locked -> builds crisp drift angle!
-          const velFollowRate = 1.25;
-          s.velTheta = normalizeAngle(s.velTheta + normalizeAngle(s.theta - s.velTheta) * Math.min(1, velFollowRate * dt));
+          s.velTheta = normalizeAngle(
+            s.velTheta + normalizeAngle(s.theta - s.velTheta) * Math.min(1, 1.25 * dt),
+          );
           driveState = posEval.offRoad ? 'offroad' : 'oversteer';
           driftSlipAudio = Math.min(1, 0.65 + absBeta * 0.6);
-        } else if (absBeta > 0.15 || rwdPowerOver) {
-          // ACTIVE DRIFT STATE (Controllable with Counter-Steer + Throttle!)
+        } else if (absBeta > 0.15 || rwdPowerOver || rearBiasTrailRotate) {
           const rwdThrottlePush =
-            isRwd && gasPressed ? (0.42 + activeCarSpec.oversteerBias * 0.55) * Math.sign(beta || s.steerDeg || 1) : 0;
-          // Counter-steering (ackYawRate opposite to beta) arrests rotation; excess beta > 48° self-damps to prevent unfair spin-outs!
+            isRwd && gasPressed
+              ? (0.42 + activeCarSpec.oversteerBias * 0.55) * Math.sign(beta || s.steerDeg || 1)
+              : rearBiasTrailRotate
+                ? brakeRotBonus * 1.45 * Math.sign(s.steerDeg)
+                : 0;
           const restoringTorque = -beta * (isRwd && gasPressed ? 1.75 : 2.85);
           const targetYaw = ackYawRate * 1.08 + rwdThrottlePush + restoringTorque;
           s.yawRate += (targetYaw - s.yawRate) * Math.min(1, dt * 10.5);
 
-          // How quickly velocity vector catches up to body nose:
-          // RWD on throttle sustains a wide drift arc (~2.0 rad/s); FWD on throttle pulls straight fast (~4.4 rad/s)!
           const velAlignRate =
             isRwd && gasPressed
               ? 1.95 * muLocal
@@ -893,7 +1177,6 @@ export default function PilotAcademyStage({
             s.velTheta + normalizeAngle(s.theta - s.velTheta) * Math.min(1, velAlignRate * dt),
           );
 
-          // Clamp extreme angle > 65° so car scrubs speed instead of glitching backwards
           const postBeta = normalizeAngle(s.theta - s.velTheta);
           if (Math.abs(postBeta) > 1.12) {
             s.velTheta = normalizeAngle(s.theta - Math.sign(postBeta) * 1.12);
@@ -903,7 +1186,6 @@ export default function PilotAcademyStage({
           driveState = posEval.offRoad ? 'offroad' : 'oversteer';
           driftSlipAudio = Math.min(1, absBeta / 0.68);
         } else {
-          // CLEAN HIGH-GRIP DRIVING (with natural understeer if front tires saturate!)
           let targetYaw = ackYawRate;
           if (frontRatio > 1.0 && s.v > 4.2) {
             driveState = posEval.offRoad ? 'offroad' : 'understeer';
@@ -923,8 +1205,8 @@ export default function PilotAcademyStage({
         }
       }
 
-      // Integrate chassis rotation & world velocity vector
-      if (s.v > 0.01 && !s.won) {
+      // Integrate player chassis rotation & world velocity vector
+      if (s.v > 0.01 && !raceLocked) {
         const nextTheta = normalizeAngle(s.theta + s.yawRate * dt);
         const moveTheta = s.v > 1.6 ? s.velTheta : nextTheta;
         const nextRx = s.rx + s.v * Math.cos(moveTheta) * dt;
@@ -949,7 +1231,6 @@ export default function PilotAcademyStage({
           s.maxDriftDeg = driftDegAbs;
         }
 
-        // Twin Tire Skid Marks + Billowing Drift Smoke Particles!
         const isSliding = driftDegAbs >= 13 || (ebrakePressed && s.v > 3.5) || driveState === 'understeer';
         if (isSliding && s.v > 3.8) {
           const cos = Math.cos(s.theta);
@@ -991,7 +1272,6 @@ export default function PilotAcademyStage({
         }
       }
 
-      // Update & fade smoke particles
       for (let i = smokeParticlesRef.current.length - 1; i >= 0; i--) {
         const pt = smokeParticlesRef.current[i];
         pt.x += pt.vx * dt;
@@ -1001,10 +1281,129 @@ export default function PilotAcademyStage({
         if (pt.alpha <= 0.02) smokeParticlesRef.current.splice(i, 1);
       }
 
-      // 6. Post-step Track Evaluation, Drift Scoring, Sectors & Finish
-      const { cx, cy } = rearAxleToBodyCenter(s.rx, s.ry, s.theta, activeCarSpec);
-      const trackEval = evaluateTougePosition(cx, cy, track, s.spineIdx);
+      // ==================== 5b. LIVE 1V1 NIGHT TOUGE RIVAL AI, OVERTAKE AVOIDANCE & COLLISION ====================
+      let { cx, cy } = rearAxleToBodyCenter(s.rx, s.ry, s.theta, activeCarSpec);
+      let trackEval = evaluateTougePosition(cx, cy, track, s.spineIdx);
       s.spineIdx = trackEval.spineIdx;
+
+      if (isRivalDuel && rv.active) {
+        const totalIdealDist = track.idealLine[track.idealLine.length - 1]?.dist || 200;
+
+        if (s.startedDriving && !raceLocked) {
+          const curSample = sampleIdealLineAtDist(track, rv.sDist, rv.latOffsetM);
+          const lookIdx = Math.min(track.idealLine.length - 1, curSample.idx + 5);
+          const vTarget = (rivalProfile.maxSpeedMs[lookIdx] || 22) * activeRival.aiPaceFactor;
+          const rGradeRad = Math.atan((track.spine[curSample.idx]?.gradePct || 0) / 100);
+
+          if (rv.v < vTarget - 0.25) {
+            const speedFrac = Math.min(0.9, rv.v / 54);
+            const rAcc = Math.max(
+              0.85,
+              activeRival.carSpec.peakAccelMs2 * activeRival.aiPaceFactor * (1 - speedFrac * 0.48) -
+                G * Math.sin(rGradeRad),
+            );
+            rv.v = Math.min(vTarget, rv.v + rAcc * dt);
+            rv.braking = false;
+          } else if (rv.v > vTarget + 0.35) {
+            const rDec = activeRival.carSpec.brakeDecel * 0.92 + G * Math.sin(rGradeRad);
+            rv.v = Math.max(3.5, rv.v - Math.max(2.0, rDec) * dt);
+            rv.braking = true;
+          } else {
+            rv.braking = false;
+          }
+
+          // Side-by-side clean racing room: rival leaves a lane when player overlaps longitudinally!
+          const rSpineDist = track.spine[curSample.idx]?.dist || 0;
+          const longDiff = trackEval.spinePt.dist - rSpineDist;
+          const maxRoadLat = track.roadWidth * 0.5 - 1.25;
+          const baseIdealLat = curSample.signedLat - rv.latOffsetM;
+
+          let desiredOffset = 0;
+          if (Math.abs(longDiff) < 7.8) {
+            const latSep = trackEval.signedLat - curSample.signedLat;
+            if (Math.abs(latSep) < 2.15) {
+              const pushDir = latSep >= 0 ? -1 : 1;
+              desiredOffset = Math.max(
+                -maxRoadLat - baseIdealLat,
+                Math.min(maxRoadLat - baseIdealLat, pushDir * 1.45),
+              );
+            } else {
+              desiredOffset = rv.latOffsetM;
+            }
+          }
+          rv.latOffsetM += (desiredOffset - rv.latOffsetM) * Math.min(1, dt * 2.8);
+          rv.sDist = Math.min(totalIdealDist, rv.sDist + rv.v * dt);
+        } else if (raceLocked) {
+          rv.v *= Math.max(0, 1 - 2.6 * dt);
+          rv.braking = false;
+        }
+
+        const nextSample = sampleIdealLineAtDist(track, rv.sDist, rv.latOffsetM);
+        rv.spineIdx = nextSample.idx;
+        rv.cx = nextSample.x;
+        rv.cy = nextSample.y;
+        rv.theta = nextSample.angle;
+        rv.signedLat = nextSample.signedLat;
+        const steerR = Math.atan((nextSample.curvature || 0) * activeRival.carSpec.wheelbase);
+        rv.steerDeg = Math.max(-35, Math.min(35, (steerR * 180) / Math.PI));
+        rv.gear = pickRivalGear(rv.v * 3.6, activeRival.carSpec);
+        const rAxle = bodyCenterToRearAxle(rv.cx, rv.cy, rv.theta, activeRival.carSpec);
+        rv.rx = rAxle.rx;
+        rv.ry = rAxle.ry;
+
+        // Real Car-to-Car OBB Collision & Dirty-Ram Penalty!
+        if (!raceLocked) {
+          const dx = cx - rv.cx;
+          const dy = cy - rv.cy;
+          const cosR = Math.cos(rv.theta);
+          const sinR = Math.sin(rv.theta);
+          const dLong = dx * cosR + dy * sinR;
+          const dLat = -dx * sinR + dy * cosR;
+          const minLong = (activeCarSpec.length + activeRival.carSpec.length) * 0.46;
+          const minLat = (activeCarSpec.width + activeRival.carSpec.width) * 0.48;
+
+          if (Math.abs(dLong) < minLong && Math.abs(dLat) < minLat) {
+            const penLong = minLong - Math.abs(dLong);
+            const penLat = minLat - Math.abs(dLat);
+            const relSpeed = Math.abs(s.v - rv.v);
+
+            if (penLong < penLat) {
+              const signL = dLong >= 0 ? 1 : -1;
+              s.rx += cosR * signL * penLong * 0.82;
+              s.ry += sinR * signL * penLong * 0.82;
+              if (signL < 0 && s.v > rv.v) {
+                s.v = Math.max(2.0, rv.v * 0.9);
+                rv.v = Math.min(rv.v + 1.3, rv.v * 1.08 + 0.8);
+              }
+            } else {
+              const signSide = dLat >= 0 ? 1 : -1;
+              s.rx += -sinR * signSide * penLat * 0.72;
+              s.ry += cosR * signSide * penLat * 0.72;
+              rv.latOffsetM -= signSide * penLat * 0.28;
+              s.v *= 0.95;
+            }
+
+            if (now - s.lastCarBumpAt > 420) {
+              s.lastCarBumpAt = now;
+              workshopAudio.playCollisionThud(Math.min(1, 0.45 + relSpeed * 0.11));
+              if (relSpeed > 3.6) {
+                s.dirtyHits += 1;
+                setSectorToast({
+                  id: `⚠️ CONTACTO FUERTE (${s.dirtyHits}/3)`,
+                  time: Number(s.elapsed.toFixed(2)),
+                  delta: null,
+                  customWarn: s.dirtyHits >= 3 ? '¡DESCALIFICADO POR CHOQUE SUCIO!' : 'Adelanta limpio sin embestir',
+                  until: now + 2600,
+                });
+              }
+            }
+
+            ({ cx, cy } = rearAxleToBodyCenter(s.rx, s.ry, s.theta, activeCarSpec));
+            trackEval = evaluateTougePosition(cx, cy, track, s.spineIdx);
+            s.spineIdx = trackEval.spineIdx;
+          }
+        }
+      }
 
       const driftDegNow = Math.round((Math.abs(s.driftAngleRad) * 180) / Math.PI);
       const gripPct = Math.max(
@@ -1012,10 +1411,8 @@ export default function PilotAcademyStage({
         Math.min(100, Math.round(100 - Math.max(frontRatio * 65, driftSlipAudio * 68))),
       );
 
-      // Drift Scoring (works in Drift Dojo AND as bonus spectacle in Touge!)
-      if (s.startedDriving && !s.won) {
+      if (s.startedDriving && !raceLocked) {
         if (driftDegNow >= 14 && s.v > 4.2 && !trackEval.offRoad) {
-          // Bonus multiplier when sliding near a clipping apex!
           let clipBonus = 1.0;
           for (let i = 0; i < track.apexes.length; i++) {
             if (Math.hypot(cx - track.apexes[i].x, cy - track.apexes[i].y) <= track.apexes[i].radius + 3.2) {
@@ -1027,12 +1424,10 @@ export default function PilotAcademyStage({
           const ptsGain = driftDegNow * (s.v * 0.52) * clipBonus * sweetAngleMul * dt;
           s.activeSlidePts += ptsGain;
           s.driftPts += ptsGain;
+        } else if (trackEval.offRoad && s.activeSlidePts > 0) {
+          s.activeSlidePts = 0;
         } else {
-          if (trackEval.offRoad && s.activeSlidePts > 0) {
-            s.activeSlidePts = 0;
-          } else {
-            s.activeSlidePts = Math.max(0, s.activeSlidePts - 280 * dt);
-          }
+          s.activeSlidePts = Math.max(0, s.activeSlidePts - 280 * dt);
         }
       }
 
@@ -1040,7 +1435,7 @@ export default function PilotAcademyStage({
       const vIdealLim = idealProfile.maxSpeedMs[lookIdx] || 20;
       const isOverspeed = !track.isDriftTrack && s.v > vIdealLim * 1.07;
 
-      if (s.startedDriving && !s.won) {
+      if (s.startedDriving && !raceLocked) {
         if (trackEval.offRoad) s.offRoadSec += dt;
         if (driveState === 'understeer') s.understeerSec += dt;
         if (driveState === 'oversteer' || driftDegNow >= 14) s.oversteerSec += dt;
@@ -1094,7 +1489,7 @@ export default function PilotAcademyStage({
         }
       }
 
-      // Check Apex / Clipping Point Gates
+      // Check Apex Gates
       for (let i = 0; i < track.apexes.length; i++) {
         const ap = track.apexes[i];
         if (!s.apexHits[ap.id] && Math.hypot(cx - ap.x, cy - ap.y) <= ap.radius + 0.95) {
@@ -1110,25 +1505,30 @@ export default function PilotAcademyStage({
           s.sectorRecorded[sec.id] = true;
           const mySecTime = Number(s.elapsed.toFixed(2));
           const refSecTime = activeGhostTraj?.sectorTimes?.[sec.id] ?? kenjiGhost?.sectorTimes?.[sec.id] ?? null;
-          const delta = !track.isDriftTrack && refSecTime != null ? Number((mySecTime - refSecTime).toFixed(2)) : null;
+          const delta =
+            !track.isDriftTrack && !isRivalDuel && refSecTime != null
+              ? Number((mySecTime - refSecTime).toFixed(2))
+              : null;
           s.sectorSplitsList.push({ id: sec.id, time: mySecTime, delta });
           workshopAudio.playToolSfx('multimeter');
-          setSectorToast({
-            id: sec.id,
-            time: mySecTime,
-            delta,
-            driftPts: track.isDriftTrack ? Math.round(s.driftPts) : null,
-            until: now + 2600,
-          });
+          if (!isRivalDuel) {
+            setSectorToast({
+              id: sec.id,
+              time: mySecTime,
+              delta,
+              driftPts: track.isDriftTrack ? Math.round(s.driftPts) : null,
+              until: now + 2600,
+            });
+          }
         }
       }
 
-      // Live Ghost Frame
+      // Live Ghost Frame (Licenses / Daily only)
       let ghostFrame = null;
       let liveGhostDelta = null;
       if (activeGhostTraj?.frames?.length) {
         ghostFrame = sampleTougeGhostFrame(activeGhostTraj, s.startedDriving ? s.elapsed : 0);
-        if (s.startedDriving && !s.won && ghostFrame) {
+        if (s.startedDriving && !raceLocked && ghostFrame) {
           const gCenter = rearAxleToBodyCenter(ghostFrame.rx, ghostFrame.ry, ghostFrame.theta, activeGhostCarSpec);
           const gEval = evaluateTougePosition(gCenter.cx, gCenter.cy, track);
           const distDiff = trackEval.spinePt.dist - gEval.spinePt.dist;
@@ -1137,9 +1537,96 @@ export default function PilotAcademyStage({
         }
       }
 
-      // Check Finish Line!
+      // ==================== 6b. 1V1 CAT & MOUSE GAP & VICTORY / DEFEAT RESOLUTION ====================
+      let liveDuelGapM = 0;
+      let liveDuelGapSec = 0;
+      if (isRivalDuel && rv.active) {
+        const rDist = track.spine[rv.spineIdx]?.dist || 0;
+        liveDuelGapM = Number((trackEval.spinePt.dist - rDist).toFixed(1));
+        const avgV = Math.max(8, (s.v + rv.v) * 0.5);
+        liveDuelGapSec = Number((liveDuelGapM / avgV).toFixed(2));
+
+        const distFinish = Math.hypot(cx - track.finish.x, cy - track.finish.y);
+        const playerFinished =
+          s.maxProgress > 0.72 &&
+          (trackEval.progress >= 0.965 ||
+            (trackEval.spineIdx >= track.finish.spineIdx - 4 && distFinish <= track.finish.halfW * 1.1));
+        const rivalFinished = rv.spineIdx >= track.finish.spineIdx;
+
+        // Early Sudden-Death KO Escape (+58m / -68m after 60% of the mountain pass) or Dirty Disqualification
+        const dirtyDisqualified = s.dirtyHits >= 3;
+        const playerEscapeKO = trackEval.progress >= 0.6 && liveDuelGapM >= 58 && !dirtyDisqualified;
+        const rivalEscapeKO = (rv.spineIdx / Math.max(1, track.spine.length - 1)) >= 0.6 && liveDuelGapM <= -68;
+
+        if (!s.duelOutcome && (dirtyDisqualified || playerEscapeKO || rivalEscapeKO || playerFinished || rivalFinished)) {
+          let playerWon = false;
+          let verdictReason = '';
+
+          if (dirtyDisqualified) {
+            playerWon = false;
+            verdictReason = 'DESCALIFICADO POR 3 EMBESTIDAS SUCIAS';
+          } else if (playerEscapeKO) {
+            playerWon = true;
+            verdictReason = '¡K.O. TÉCNICO! ESCAPE DECISIVO EN LA NIEBLA (+58 m)';
+          } else if (rivalEscapeKO) {
+            playerWon = false;
+            verdictReason = 'EL JEFE SE ESCAPÓ FUERA DE ALCANCE VISUAL';
+          } else if (duelRole === 'chaser') {
+            if (liveDuelGapM >= 0.2) {
+              playerWon = true;
+              verdictReason = '¡ADELANTAMIENTO LIMPIO EN PLENO TOUGE!';
+            } else if (liveDuelGapM >= -3.6) {
+              playerWon = true;
+              verdictReason = '¡VICTORIA CAT & MOUSE POR PRESIÓN AL PARACHOQUES!';
+            } else {
+              playerWon = false;
+              verdictReason = 'EL LÍDER DEFENDIÓ LA PUNTA HASTA LA META';
+            }
+          } else {
+            // Leader role: started ~16m ahead, must hold the lead (> +2.0m) without getting passed!
+            if (liveDuelGapM >= 2.0) {
+              playerWon = true;
+              verdictReason = '¡DEFENSA IMPENETRABLE DE LA PUNTA!';
+            } else {
+              playerWon = false;
+              verdictReason = 'EL PERSEGUIDOR RECORTÓ TU VENTAJA EN LA META';
+            }
+          }
+
+          const alreadyBeaten = defeatedRivals.includes(activeRival.id);
+          const isManual = transmissionMode === 'MT';
+          let cashEarned = 0;
+          if (playerWon) {
+            const basePurse = alreadyBeaten ? Math.round(activeRival.cashPrize * 0.25) : activeRival.cashPrize;
+            const cleanBonus = s.dirtyHits === 0 ? 35 : 0;
+            cashEarned = Math.round((basePurse + cleanBonus) * (isManual ? 1.15 : 1));
+            onEarnTrackReward?.(cashEarned);
+            onRivalDefeated?.(activeRival);
+            workshopAudio.playStamp('honest');
+            workshopAudio.playCashRegister();
+          } else {
+            workshopAudio.playStamp('wrong');
+          }
+
+          workshopAudio.silenceEngine();
+          s.duelOutcome = {
+            victory: playerWon,
+            reason: verdictReason,
+            gapSec: liveDuelGapSec,
+            gapM: liveDuelGapM,
+            elapsed: Number(s.elapsed.toFixed(2)),
+            dirtyHits: s.dirtyHits,
+            cashEarned,
+            firstTimeDefeat: playerWon && !alreadyBeaten,
+            isManual,
+          };
+        }
+      }
+
+      // Standard Finish Line (Licenses / Drift Dojo / Daily)
       const distFinish = Math.hypot(cx - track.finish.x, cy - track.finish.y);
       if (
+        !isRivalDuel &&
         !s.won &&
         s.maxProgress > 0.75 &&
         (trackEval.progress >= 0.965 ||
@@ -1156,12 +1643,14 @@ export default function PilotAcademyStage({
         if (track.isDriftTrack && track.targetDriftPts) {
           if (totalDriftPts >= track.targetDriftPts.gold && s.offRoadSec < 2.0) stars = 3;
           else if (totalDriftPts >= track.targetDriftPts.silver) stars = 2;
-        } else {
-          if (finalElapsed <= targets.gold && s.offRoadSec < 0.8 && apexDone >= Math.max(1, track.apexes.length - 1)) {
-            stars = 3;
-          } else if (finalElapsed <= targets.silver && s.offRoadSec < 2.2) {
-            stars = 2;
-          }
+        } else if (
+          finalElapsed <= targets.gold &&
+          s.offRoadSec < 0.8 &&
+          apexDone >= Math.max(1, track.apexes.length - 1)
+        ) {
+          stars = 3;
+        } else if (finalElapsed <= targets.silver && s.offRoadSec < 2.2) {
+          stars = 2;
         }
 
         const isManual = transmissionMode === 'MT';
@@ -1298,10 +1787,23 @@ export default function PilotAcademyStage({
         workshopAudio.playCashRegister();
       }
 
-      // Live Kenji Radio Coaching (Drift Dojo step-by-step + Touge physics!)
+      // Live Kenji Radio Coaching
       let coachMsg = track.hint;
       let mentorMood = 'point';
-      if (track.isDriftTrack) {
+      if (isRivalDuel) {
+        if (s.dirtyHits > 0 && now - s.lastCarBumpAt < 2500) {
+          mentorMood = 'warn';
+          coachMsg = `¡Cuidado con el parachoques (${s.dirtyHits}/3 toques)! En el Touge se adelanta por trazada, no empujando.`;
+        } else if (slipstreamNow) {
+          mentorMood = 'proud';
+          coachMsg = '¡Estás en su REBUFO (+9% empuje)! Asómate por la cuerda interna en la próxima frenada.';
+        } else if (liveDuelGapM > 2) {
+          mentorMood = 'proud';
+          coachMsg = `¡Vas LÍDER (+${Math.abs(liveDuelGapSec).toFixed(2)}s)! Cuida tus frenos y cierra los ápices sin salirte.`;
+        } else {
+          coachMsg = `${activeRival.aiStyleTag}. Estudia dónde frena su ${activeRival.carSpec.shortName} y ataca la salida.`;
+        }
+      } else if (track.isDriftTrack) {
         const inEbrakeZone = (track.driftZones || []).some(
           (dz) => dz.kind === 'ebrake' && trackEval.progress >= dz.uStart && trackEval.progress <= dz.uEnd,
         );
@@ -1329,7 +1831,7 @@ export default function PilotAcademyStage({
         coachMsg = `¡Rotación limpia a ${driftDegNow}°! Acompaña con contravolante y apunta a la salida.`;
       } else if (driveState === 'understeer') {
         mentorMood = 'warn';
-        coachMsg = '¡Subviraje delantero! Alivia gas o da un micro-toque de Freno de Mano en horquillas muy cerradas.';
+        coachMsg = '¡Subviraje delantero! Alivia gas o ajusta el reparto de frenos hacia atrás en el Garaje.';
       } else if (trackEval.offRoad) {
         mentorMood = 'warn';
         coachMsg = 'Mordiste el pasto exterior: sin volantazos bruscos, vuelve suave al asfalto.';
@@ -1344,7 +1846,6 @@ export default function PilotAcademyStage({
         coachMsg = '¡Línea ROJA! Frena firme en recta antes de meter volante.';
       }
 
-      // Smooth Camera Lookahead following velocity vector so drifting sideways feels cinematic!
       const camHeading = s.v > 2.5 ? s.velTheta : s.theta;
       const lookAhead = Math.min(13.5, 2.2 + s.v * 0.42);
       const targetCamX = cx + Math.cos(camHeading) * lookAhead;
@@ -1353,8 +1854,7 @@ export default function PilotAcademyStage({
       s.camX += (targetCamX - s.camX) * camLerp;
       s.camY += (targetCamY - s.camY) * camLerp;
 
-      // Movement-reactive Continuous Engine, Tire Screech, Handbrake Lock, Gravel & Turbo Audio!
-      if (!s.won) {
+      if (!raceLocked) {
         workshopAudio.updateEngine({
           rpm: s.rpm,
           throttle: gasPressed ? 0.78 : engineBrakingActive ? 0.2 : 0.06,
@@ -1364,7 +1864,11 @@ export default function PilotAcademyStage({
           driftSlip: driftSlipAudio,
           handbrake: ebrakePressed && s.v > 2.5,
           offRoad: trackEval.offRoad && s.v > 1.5,
-          turboBoost: hasTurboSound ? Math.min(1, s.rpm / activeCarSpec.redlineRpm) : 0,
+          turboBoost: hasTurboSound
+            ? lagSec > 0.05
+              ? s.turboSpool
+              : Math.min(1, s.rpm / activeCarSpec.redlineRpm)
+            : 0,
           engineBrake: engineBrakingActive,
           revCut: hitRevLimiter,
           lateralLoad: Math.min(1, Math.abs(s.steerDeg) / activeCarSpec.maxSteerDeg),
@@ -1391,13 +1895,14 @@ export default function PilotAcademyStage({
               ? 'MI RÉCORD'
               : 'KENJI PRO',
         ghostIsRival: ghostMode === 'rival',
+        liveRival: isRivalDuel && rv.active ? { ...rv, spec: activeRival.carSpec, bossName: activeRival.name.split(' ')[0] } : null,
         skidMarks: skidMarksRef.current,
         smokeParticles: smokeParticlesRef.current,
         now,
       });
 
       uiAcc += dt;
-      if (uiAcc >= 0.075 || s.won) {
+      if (uiAcc >= 0.075 || s.won || s.duelOutcome) {
         uiAcc = 0;
         setSteerDegUI(Math.round(s.steerDeg));
         setHud({
@@ -1413,6 +1918,8 @@ export default function PilotAcademyStage({
           handbrakeActive: ebrakePressed,
           lugging: isLugging,
           shiftAlert: s.rpm >= activeCarSpec.redlineRpm * 0.92,
+          turboSpoolPct: Math.round(s.turboSpool * 100),
+          slipstreamActive: slipstreamNow,
           gripPct,
           driftDeg: driftDegNow,
           driftPts: Math.round(s.driftPts),
@@ -1422,6 +1929,11 @@ export default function PilotAcademyStage({
           apexTotal: track.apexes.length,
           elapsed: Number(s.elapsed.toFixed(1)),
           ghostDelta: liveGhostDelta,
+          duelGapM: liveDuelGapM,
+          duelGapSec: liveDuelGapSec,
+          duelPlayerAhead: liveDuelGapM >= 0,
+          dirtyHits: s.dirtyHits,
+          duelOutcome: s.duelOutcome,
           coach: coachMsg,
           mentorMood,
           won: s.won,
@@ -1439,6 +1951,12 @@ export default function PilotAcademyStage({
     activeGhostCarSpec,
     hasTurboSound,
     idealProfile,
+    rivalProfile,
+    isRivalDuel,
+    activeRival,
+    duelRole,
+    duelIntroOpen,
+    defeatedRivals,
     lineAssistMode,
     transmissionMode,
     surfaceMuMul,
@@ -1457,6 +1975,7 @@ export default function PilotAcademyStage({
     onEarnTrackReward,
     onMarkDailyCompleted,
     onUpdateTougeStar,
+    onRivalDefeated,
   ]);
 
   const filteredTracks = useMemo(() => {
@@ -1506,6 +2025,8 @@ export default function PilotAcademyStage({
   const rpmPct = Math.min(100, Math.round((hud.rpm / activeCarSpec.redlineRpm) * 100));
   const sweetStartPct = Math.round((activeCarSpec.torquePeakLow / activeCarSpec.redlineRpm) * 100);
   const mentorAvatar = mentorSprites[hud.mentorMood] || mentorSprites.point || '/media/volvo-perfil.jpg';
+  const rivalPortrait =
+    clientSprites[activeRival.portraitKey] || mentorSprites.warn || '/media/volvo-perfil.jpg';
   const currentSong = audioState.track;
 
   return (
@@ -1517,7 +2038,7 @@ export default function PilotAcademyStage({
             <ArrowLeft size={15} /> <span>Taller</span>
           </button>
 
-          {/* 3-MODE SWITCH: LICENSES vs DRIFT SCHOOL vs DAILY TOUGE */}
+          {/* 4-MODE SWITCH: LICENSES | DRIFT DOJO | NIGHT 1V1 DUELS | DAILY TOUGE */}
           <div className="pilot-mode-switch" role="tablist">
             <button
               type="button"
@@ -1535,7 +2056,19 @@ export default function PilotAcademyStage({
               className={`drift-tab ${isDrift ? 'active' : ''}`}
               onClick={() => setSubMode('drift')}
             >
-              <Wind size={12} /> Escuela Derrape (3)
+              <Wind size={12} /> Escuela Derrape
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isRivalDuel}
+              className={`rivals-tab ${isRivalDuel ? 'active' : ''}`}
+              onClick={() => {
+                setSubMode('rivals');
+                setDuelIntroOpen(true);
+              }}
+            >
+              <Moon size={12} /> Duelos 1v1 ({defeatedRivals.length}/{TOUGE_RIVALS.length})
             </button>
             <button
               type="button"
@@ -1544,12 +2077,12 @@ export default function PilotAcademyStage({
               className={`daily-tab ${isDaily ? 'active' : ''}`}
               onClick={() => setSubMode('daily')}
             >
-              <Flame size={12} /> Reto Diario {dailyCompletedDates?.[todayKey] ? '✓' : `+$${dailyChallenge.cashPrize}`}
+              <Flame size={12} /> Diario {dailyCompletedDates?.[todayKey] ? '✓' : `+$${dailyChallenge.cashPrize}`}
             </button>
           </div>
         </div>
 
-        {/* RIGHT CONTROLS: CAR / LOANER AE86, MT/AT, LINE, GHOST & LIVE RADIO TOUGE FM */}
+        {/* RIGHT CONTROLS: CAR / DYNO GARAGE, MT/AT, LINE, GHOST & LIVE RADIO TOUGE FM */}
         <div className="pilot-topbar-right">
           {isDrift && garageCarSpec.id === 'mazda3-bp' ? (
             <button
@@ -1568,11 +2101,11 @@ export default function PilotAcademyStage({
               type="button"
               className="pilot-car-pill-btn"
               onClick={onOpenGarage}
-              title="Abrir Garaje de Autos Proyecto y Puesta a Punto"
+              title="Abrir Garaje Proyecto, Sala Dyno y Estética"
             >
               <Wrench size={12} />
               <span>
-                {activeCarSpec.shortName} · <em>{activeCarSpec.specClass}</em>
+                {activeCarSpec.shortName} · <em>{activeCarSpec.powerHp} CV</em>
               </span>
             </button>
           ) : (
@@ -1605,7 +2138,7 @@ export default function PilotAcademyStage({
             </button>
           )}
 
-          {!isDrift && (
+          {!isDrift && !isRivalDuel && (
             <>
               <button
                 type="button"
@@ -1653,7 +2186,6 @@ export default function PilotAcademyStage({
             <RotateCcw size={14} />
           </button>
 
-          {/* LIVE NOW-PLAYING MUSIC TICKER + 1-CLICK NEXT TRACK (Tecla N) */}
           <button
             type="button"
             className={`pilot-radio-live-pill ${audioState.enabled && !audioState.musicPaused ? 'playing' : ''}`}
@@ -1672,7 +2204,7 @@ export default function PilotAcademyStage({
         </div>
       </header>
 
-      {/* ==================== TRACK STRIP (LICENSES / DRIFT DOJO / DAILY) ==================== */}
+      {/* ==================== TRACK / BOSS STRIP ==================== */}
       {subMode === 'licenses' && (
         <div className="pilot-track-strip-bar">
           <div className="pilot-license-filters">
@@ -1744,6 +2276,36 @@ export default function PilotAcademyStage({
         </div>
       )}
 
+      {isRivalDuel && (
+        <div className="pilot-track-strip-bar rivals-strip-bar">
+          <span className="rivals-night-badge">
+            <Swords size={12} /> TOUGE NOCTURNO 1v1 · CAT &amp; MOUSE
+          </span>
+          <div className="game-level-strip">
+            {TOUGE_RIVALS.map((rv, idx) => {
+              const beaten = defeatedRivals.includes(rv.id);
+              return (
+                <button
+                  key={rv.id}
+                  type="button"
+                  className={`game-lvl-pill pilot-track-pill rival-boss-pill ${idx === rivalIdx ? 'active' : ''} ${beaten ? 'done' : ''}`}
+                  onClick={() => {
+                    setRivalIdx(idx);
+                    setDuelIntroOpen(true);
+                    workshopAudio.playVoiceBlip('client');
+                  }}
+                >
+                  <span className={`lic-tag ${rv.order === 5 ? 'lic-S' : 'lic-A'}`}>#{rv.order}</span>
+                  <span>{rv.name.split(' ')[0]}</span>
+                  <small className="slope-tag">{rv.carSpec.shortName}</small>
+                  {beaten ? <em>✓ VENCIDO</em> : <small className="best-sec">+${rv.cashPrize}</small>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {isDaily && (
         <div className="pilot-daily-banner">
           <div className="daily-banner-left">
@@ -1765,7 +2327,7 @@ export default function PilotAcademyStage({
       )}
 
       {/* ==================== RIVAL GHOST CODE DRAWER ==================== */}
-      {ghostDrawerOpen && !isDrift && (
+      {ghostDrawerOpen && !isDrift && !isRivalDuel && (
         <section className="pilot-ghost-code-drawer" aria-label="Códigos de Fantasma Compartibles">
           <div className="gcd-row">
             <label className="gcd-callsign">
@@ -1815,7 +2377,7 @@ export default function PilotAcademyStage({
       <div ref={stageRef} className="game-viewport">
         <canvas ref={canvasRef} className="game-canvas" />
 
-        {/* TOP HUD: KENJI RADIO + TACHOMETER/GEAR + DRIFT ANGLE/SCORE */}
+        {/* TOP HUD: KENJI RADIO + 1V1 GAP PILL + TACHOMETER/BOOST + DRIFT SCORE */}
         <div className="game-hud-top pilot-hud-top">
           <div className={`kenji-parking-card mood-${hud.mentorMood} ${mentorOpen ? 'open' : 'collapsed'}`}>
             <button
@@ -1833,7 +2395,12 @@ export default function PilotAcademyStage({
               <div className="kenji-speech-body">
                 <div className="kenji-speech-top">
                   <strong>
-                    {track.isDriftTrack ? 'Dojo de Derrape' : 'Radio Pista'} · {track.number} ({activeCarSpec.shortName})
+                    {isRivalDuel
+                      ? `Duelo Jefe #${activeRival.order}`
+                      : track.isDriftTrack
+                        ? 'Dojo de Derrape'
+                        : 'Radio Pista'}{' '}
+                    · {track.number} ({activeCarSpec.shortName})
                   </strong>
                   <button type="button" onClick={() => setMentorOpen(false)} aria-label="Minimizar">
                     ▾
@@ -1849,7 +2416,23 @@ export default function PilotAcademyStage({
           </div>
 
           <div className="pilot-telemetry-cluster">
-            {/* LIVE DRIFT SCORE & ANGLE PILL (Always visible in Drift School, or pops up whenever drifting!) */}
+            {/* LIVE 1V1 CAT & MOUSE GAP & SLIPSTREAM HUD */}
+            {isRivalDuel && (
+              <div className={`pilot-duel-gap-box ${hud.duelPlayerAhead ? 'leading' : 'chasing'}`}>
+                <small>
+                  <Swords size={10} /> {hud.duelPlayerAhead ? 'VAS EN PUNTA' : 'PERSIGUIENDO'}
+                </small>
+                <strong>
+                  {hud.duelGapM >= 0 ? `+${hud.duelGapM.toFixed(1)} m` : `${hud.duelGapM.toFixed(1)} m`}
+                </strong>
+                <em>
+                  {hud.slipstreamActive
+                    ? '💨 REBUFO +9%'
+                    : `${hud.duelGapSec >= 0 ? `+${hud.duelGapSec.toFixed(2)}` : hud.duelGapSec.toFixed(2)}s`}
+                </em>
+              </div>
+            )}
+
             {(isDrift || hud.driftDeg >= 14 || hud.driftPts > 40) && (
               <div className={`pilot-drift-score-box ${hud.driftDeg >= 15 ? 'sliding' : ''}`}>
                 <small>
@@ -1860,7 +2443,7 @@ export default function PilotAcademyStage({
               </div>
             )}
 
-            {/* Giant Gear + RPM Bar */}
+            {/* Giant Gear + RPM + Turbo Boost Bar */}
             <div className={`pilot-tach-box ${hud.shiftAlert ? 'shift-flash' : ''} ${hud.lugging ? 'lug-warn' : ''}`}>
               <div className={`pilot-gear-digit ${hud.shiftAlert ? 'redline' : ''}`}>
                 <small>{transmissionMode}</small>
@@ -1884,12 +2467,18 @@ export default function PilotAcademyStage({
                   />
                 </div>
                 <div className="pilot-micro-flags">
-                  {hud.handbrakeActive ? (
+                  {hud.slipstreamActive ? (
+                    <span className="flag-pill ebrake">💨 REBUFO ACTIVO</span>
+                  ) : hud.handbrakeActive ? (
                     <span className="flag-pill ebrake-lock">¡FRENO DE MANO!</span>
                   ) : hud.shiftAlert ? (
                     <span className="flag-pill shift">¡SUBE M+!</span>
                   ) : hud.lugging ? (
                     <span className="flag-pill lug">BAJA M- (PAR)</span>
+                  ) : activeCarSpec.turboLagSec > 0.1 ? (
+                    <span className="flag-pill neutral">
+                      BOOST {hud.turboSpoolPct}%
+                    </span>
                   ) : hud.engineBraking ? (
                     <span className="flag-pill ebrake">FRENO MOTOR</span>
                   ) : (
@@ -1941,7 +2530,9 @@ export default function PilotAcademyStage({
 
               <div className="game-stat-chip">
                 <small>
-                  {isDrift ? 'CLIPS' : 'CRONO'} {hud.apexDone}/{hud.apexTotal}🎯
+                  {isRivalDuel
+                    ? `TOQUES ${hud.dirtyHits}/3`
+                    : `${isDrift ? 'CLIPS' : 'CRONO'} ${hud.apexDone}/${hud.apexTotal}🎯`}
                 </small>
                 <strong>
                   {hud.elapsed.toFixed(1)}s
@@ -1956,13 +2547,15 @@ export default function PilotAcademyStage({
           </div>
         </div>
 
-        {/* SECTOR SPLIT TOAST */}
-        {sectorToast && performance.now() < sectorToast.until && !hud.won && (
+        {/* SECTOR / COLLISION TOAST */}
+        {sectorToast && performance.now() < sectorToast.until && !hud.won && !hud.duelOutcome && (
           <div className="pilot-sector-toast" role="status">
             <strong>
               {sectorToast.id} · {sectorToast.time.toFixed(2)}s
             </strong>
-            {sectorToast.driftPts != null ? (
+            {sectorToast.customWarn ? (
+              <span className="behind">{sectorToast.customWarn}</span>
+            ) : sectorToast.driftPts != null ? (
               <span className="ahead">{sectorToast.driftPts} PTS DRIFT</span>
             ) : (
               sectorToast.delta != null && (
@@ -1974,8 +2567,175 @@ export default function PilotAcademyStage({
           </div>
         )}
 
-        {/* POST-LAP TELEMETRY BLACKBOARD */}
-        {hud.won && (
+        {/* ==================== PRE-DUEL ANIME BOSS BRIEFING OVERLAY ==================== */}
+        {isRivalDuel && duelIntroOpen && !hud.duelOutcome && (
+          <div className="touge-duel-overlay-backdrop" role="dialog" aria-modal="true">
+            <div className="touge-duel-card">
+              <div className="touge-duel-header">
+                <span className="touge-duel-kicker">
+                  <Moon size={13} /> DESAFÍO NOCTURNO #{activeRival.order}/5 · {track.number} {track.shortTitle} ({track.slopeSummary})
+                </span>
+                {defeatedRivals.includes(activeRival.id) && (
+                  <span className="touge-duel-beaten-pill">
+                    <CheckCircle2 size={12} /> JEFE YA DERROTADO
+                  </span>
+                )}
+              </div>
+
+              <div className="touge-duel-boss-row">
+                <img src={rivalPortrait} alt={activeRival.name} className="touge-duel-portrait" />
+                <div className="touge-duel-copy">
+                  <h3>{activeRival.name}</h3>
+                  <span className="touge-duel-team">
+                    {activeRival.team} · <strong>{activeRival.carSpec.name}</strong>
+                  </span>
+                  <blockquote className="touge-duel-quote">{activeRival.introQuote}</blockquote>
+                  <div className="touge-duel-intel">
+                    <span>🔍 <strong>Estilo IA:</strong> {activeRival.aiStyleTag}</span>
+                    <span>
+                      🏆 <strong>Bolsa &amp; Trofeo:</strong> +${activeRival.cashPrize} &amp;{' '}
+                      <em>{activeRival.unlockVisual.label}</em>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="touge-duel-role-picker">
+                <span>Elige tu posición en la largada en fila india (Cat &amp; Mouse):</span>
+                <div className="touge-role-btns">
+                  <button
+                    type="button"
+                    className={duelRole === 'chaser' ? 'active' : ''}
+                    onClick={() => setDuelRole('chaser')}
+                  >
+                    <Swords size={14} />
+                    <div>
+                      <strong>Perseguidor (Atacar)</strong>
+                      <small>Sales detrás: usa su rebufo y adelántalo o pégate a su parachoques</small>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    className={duelRole === 'leader' ? 'active' : ''}
+                    onClick={() => setDuelRole('leader')}
+                  >
+                    <Shield size={14} />
+                    <div>
+                      <strong>Líder (Defender Punta)</strong>
+                      <small>Sales 16 m delante: traza fino y resiste su presión hasta la meta</small>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              <div className="touge-duel-actions">
+                <button type="button" className="anime-btn-accent" onClick={onOpenGarage}>
+                  <Wrench size={14} /> Ajustar Auto / Dyno ({activeCarSpec.shortName} · {activeCarSpec.powerHp} CV)
+                </button>
+                <button
+                  type="button"
+                  className="anime-btn-primary"
+                  onClick={() => {
+                    workshopAudio.playToolSfx('ignition_on');
+                    workshopAudio.ensureDrivingMusic(musicSceneKey);
+                    setDuelIntroOpen(false);
+                  }}
+                >
+                  <Play size={15} /> ¡Lanzarse al Duelo Nocturno!
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ==================== POST-DUEL 1V1 VERDICT OVERLAY ==================== */}
+        {isRivalDuel && hud.duelOutcome && (
+          <div className="touge-duel-overlay-backdrop" role="dialog" aria-modal="true">
+            <div className={`touge-duel-card verdict ${hud.duelOutcome.victory ? 'win' : 'lose'}`}>
+              <div className="touge-duel-header">
+                <span className={`touge-verdict-stamp ${hud.duelOutcome.victory ? 'win' : 'lose'}`}>
+                  {hud.duelOutcome.victory ? '🏆 ¡VICTORIA EN EL TOUGE!' : '⚠️ DERROTA EN EL PASO'}
+                </span>
+                <span className="touge-duel-kicker">{hud.duelOutcome.reason}</span>
+              </div>
+
+              <div className="touge-duel-boss-row">
+                <img src={rivalPortrait} alt={activeRival.name} className="touge-duel-portrait" />
+                <div className="touge-duel-copy">
+                  <h3>{activeRival.name}</h3>
+                  <blockquote className="touge-duel-quote">
+                    {hud.duelOutcome.victory ? activeRival.winQuote : activeRival.loseQuote}
+                  </blockquote>
+
+                  <div className="touge-verdict-stats">
+                    <div>
+                      <small>BRECHA EN META</small>
+                      <strong style={{ color: hud.duelOutcome.gapM >= 0 ? '#4CD98B' : '#FF6B4A' }}>
+                        {hud.duelOutcome.gapM >= 0 ? `+${hud.duelOutcome.gapM} m` : `${hud.duelOutcome.gapM} m`} (
+                        {hud.duelOutcome.gapSec >= 0
+                          ? `+${hud.duelOutcome.gapSec.toFixed(2)}s`
+                          : `${hud.duelOutcome.gapSec.toFixed(2)}s`}
+                        )
+                      </strong>
+                    </div>
+                    <div>
+                      <small>ÉTICA DE PISTA</small>
+                      <strong>
+                        {hud.duelOutcome.dirtyHits === 0
+                          ? '100% Limpio (+Bono)'
+                          : `${hud.duelOutcome.dirtyHits} Toque(s)`}
+                      </strong>
+                    </div>
+                    <div>
+                      <small>BOLSA GANADA</small>
+                      <strong style={{ color: '#F2B824' }}>+${hud.duelOutcome.cashEarned}</strong>
+                    </div>
+                  </div>
+
+                  {hud.duelOutcome.victory && (
+                    <div className="touge-trophy-unlock-banner">
+                      <Award size={16} />
+                      <span>
+                        <strong>Trofeo Desbloqueado en tu Garaje ($0):</strong>{' '}
+                        {activeRival.unlockVisual.label}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="touge-duel-actions">
+                <button
+                  type="button"
+                  className="anime-btn-accent"
+                  onClick={() => {
+                    resetRun();
+                  }}
+                >
+                  <RotateCcw size={14} /> Revancha Inmediata
+                </button>
+                <button type="button" className="anime-btn-accent" onClick={onOpenGarage}>
+                  <Wrench size={14} /> Ir al Garaje / Sala Dyno
+                </button>
+                {hud.duelOutcome.victory && rivalIdx < TOUGE_RIVALS.length - 1 && (
+                  <button
+                    type="button"
+                    className="anime-btn-primary"
+                    onClick={() => {
+                      setRivalIdx((i) => Math.min(TOUGE_RIVALS.length - 1, i + 1));
+                      setDuelIntroOpen(true);
+                    }}
+                  >
+                    <Swords size={14} /> Siguiente Jefe (#{activeRival.order + 1}) →
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* POST-LAP TELEMETRY BLACKBOARD (LICENSES / DRIFT / DAILY) */}
+        {hud.won && !isRivalDuel && (
           <TelemetryBlackboardModal
             result={hud.won}
             track={track}
@@ -2001,7 +2761,7 @@ export default function PilotAcademyStage({
           />
         )}
 
-        {/* ==================== TOUCH & DESKTOP CONTROLS (WITH HANDBRAKE LEVER!) ==================== */}
+        {/* ==================== TOUCH & DESKTOP CONTROLS ==================== */}
         <div className="game-controls-overlay">
           <div className="game-left-pad">
             <div className="game-pad-mini-row">
@@ -2102,7 +2862,6 @@ export default function PilotAcademyStage({
           </div>
 
           <div className="game-right-pad">
-            {/* SEQUENTIAL PADDLES M+ / M- */}
             <div className="game-shifter sequential-paddles" role="group" aria-label="Levas secuenciales de marcha">
               <button
                 type="button"
@@ -2134,7 +2893,6 @@ export default function PilotAcademyStage({
               </button>
             </div>
 
-            {/* DEDICATED TACTILE HANDBRAKE LEVER (MANO / DRIFT) */}
             <button
               type="button"
               className={`game-pedal ebrake-pedal ${pedalVisual.ebrake ? 'pressed' : ''}`}
@@ -2173,7 +2931,7 @@ export default function PilotAcademyStage({
   );
 }
 
-/* ==================== 2.5D MOUNTAIN TOUGE, DRIFT ZONES & SMOKE RENDERER ==================== */
+/* ==================== 2.5D MOUNTAIN TOUGE, DRIFT ZONES & 1V1 BOSS RENDERER ==================== */
 
 function renderTougeCanvas({
   canvas,
@@ -2190,6 +2948,7 @@ function renderTougeCanvas({
   ghostCarSpec,
   ghostLabel,
   ghostIsRival,
+  liveRival,
   skidMarks,
   smokeParticles,
   now,
@@ -2216,7 +2975,7 @@ function renderTougeCanvas({
     env === 'night_wet_touge'
       ? '#0A121C'
       : env === 'night_touge'
-        ? '#0D1418'
+        ? '#0B1118'
         : env === 'sunset_mountain'
           ? '#1A171C'
           : '#121C19';
@@ -2282,10 +3041,10 @@ function renderTougeCanvas({
     ctx.lineTo(toX(track.rightEdge[i].x), toY(track.rightEdge[i].y));
   }
   ctx.closePath();
-  ctx.fillStyle = env === 'night_wet_touge' ? '#1E2838' : '#232A36';
+  ctx.fillStyle = env === 'night_wet_touge' ? '#1E2838' : env === 'night_touge' ? '#1D2430' : '#232A36';
   ctx.fill();
 
-  // 3b. DRIFT DOJO PAINTED TRAINING ZONES (Handbrake Pull Zone in Violet, Slide/Transition Zone in Amber!)
+  // 3b. Drift Dojo Painted Training Zones
   if (track.driftZones?.length) {
     track.driftZones.forEach((dz) => {
       const i0 = Math.max(0, Math.floor(dz.uStart * (track.spine.length - 1)));
@@ -2496,7 +3255,7 @@ function renderTougeCanvas({
     }
   }
 
-  // 11. Billowing Tire Smoke Particles (behind/under car!)
+  // 11. Billowing Tire Smoke Particles
   if (smokeParticles.length > 0) {
     ctx.save();
     for (let i = 0; i < smokeParticles.length; i++) {
@@ -2509,19 +3268,61 @@ function renderTougeCanvas({
     ctx.restore();
   }
 
-  // 12. Ghost Car
+  // 12. Ghost Car (Licenses / Daily)
   if (ghostFrame && ghostCarSpec) {
     drawTougeGhostCar(ctx, ghostFrame, ghostCarSpec, ghostLabel, ghostIsRival, toX, toY, scale);
   }
 
-  // 13. Player Project Car (with true physical heading sim.theta while moving along sim.velTheta!)
+  // 12b. Live Solid Physical Rival Boss Car in 1v1 Night Touge!
+  if (liveRival) {
+    drawRealisticTopDownCar(ctx, {
+      sim: {
+        rx: liveRival.rx,
+        ry: liveRival.ry,
+        theta: liveRival.theta,
+        steerDeg: liveRival.steerDeg,
+        gear: liveRival.gear,
+      },
+      vehicle: liveRival.spec,
+      braking: liveRival.braking,
+      toX,
+      toY,
+      scale,
+      visTheta: liveRival.theta,
+      showHeadlights: true,
+      headlightRangeM: 5.4,
+      showPivotDot: false,
+    });
+
+    // Floating Rival Boss Nameplate Pill
+    const rbx = toX(liveRival.cx);
+    const rby = toY(liveRival.cy) - liveRival.spec.width * scale - 16;
+    const rTag = `🔥 ${liveRival.bossName.toUpperCase()} · ${liveRival.gear}ª`;
+    ctx.save();
+    ctx.font = '800 9.5px "JetBrains Mono", monospace';
+    const rtw = ctx.measureText(rTag).width + 14;
+    ctx.fillStyle = 'rgba(20, 10, 16, 0.9)';
+    ctx.strokeStyle = '#FF5E3A';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(rbx - rtw / 2, rby - 9, rtw, 18, 999);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFE4DC';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(rTag, rbx, rby + 0.5);
+    ctx.restore();
+  }
+
+  // 13. Player Project Car (with custom paint, rims, yellow JDM fogs, aero, backfire & slipstream!)
   drawProjectCarOnTrack(ctx, sim, carSpec, braking || handbrake, toX, toY, scale);
 
-  // Floating Live Drift Angle Badge right above car during slides!
-  if (driftDeg >= 15 && !sim.won) {
+  // Floating Live Drift Angle Badge
+  if (driftDeg >= 15 && !sim.won && !sim.duelOutcome) {
     const bc = rearAxleToBodyCenter(sim.rx, sim.ry, sim.theta, carSpec);
     const bx = toX(bc.cx);
-    const by = toY(bc.cy) - (carSpec.width * scale) - 18;
+    const by = toY(bc.cy) - carSpec.width * scale - 18;
     const txt = `💨 ${driftDeg}°`;
     ctx.save();
     ctx.font = '900 10px "JetBrains Mono", monospace';
@@ -2542,15 +3343,15 @@ function renderTougeCanvas({
 
   // 14. Live Mountain Altimetry Mini-HUD
   if (track.elevGainM >= 3 && cssW >= 520) {
-    drawElevationMiniProfile(ctx, track, sim, cssW, hudTopPad);
+    drawElevationMiniProfile(ctx, track, sim, liveRival, cssW, hudTopPad);
   }
 
   void now;
   ctx.restore();
 }
 
-function drawElevationMiniProfile(ctx, track, sim, cssW, hudTopPad) {
-  const boxW = 164;
+function drawElevationMiniProfile(ctx, track, sim, liveRival, cssW, hudTopPad) {
+  const boxW = 168;
   const boxH = 44;
   const bx = Math.round(cssW / 2 - boxW / 2);
   const by = hudTopPad + 8;
@@ -2600,6 +3401,15 @@ function drawElevationMiniProfile(ctx, track, sim, cssW, hudTopPad) {
   }
   ctx.stroke();
 
+  // Rival dot on elevation profile in 1v1 duels!
+  if (liveRival) {
+    const rIdx = Math.max(0, Math.min(n - 1, liveRival.spineIdx || 0));
+    ctx.fillStyle = '#FF5E3A';
+    ctx.beginPath();
+    ctx.arc(ptX(rIdx), ptY(rIdx), 3.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   const curIdx = Math.max(0, Math.min(n - 1, sim.spineIdx || 0));
   const cx = ptX(curIdx);
   const cy = ptY(curIdx);
@@ -2633,6 +3443,7 @@ function drawTougeGhostCar(ctx, frame, carSpec, label, isRival, toX, toY, scale)
 
 function drawProjectCarOnTrack(ctx, sim, carSpec, braking, toX, toY, scale) {
   const discHeatAlpha = sim.brakeTempC > 200 ? Math.min(0.85, (sim.brakeTempC - 200) / 180) : 0;
+  const backfireAlpha = sim.backfireTimer > 0 ? Math.min(1, sim.backfireTimer / 0.2) : 0;
 
   drawRealisticTopDownCar(ctx, {
     sim,
@@ -2643,8 +3454,10 @@ function drawProjectCarOnTrack(ctx, sim, carSpec, braking, toX, toY, scale) {
     scale,
     visTheta: sim.theta,
     showHeadlights: true,
-    headlightRangeM: 5.2,
+    headlightRangeM: 5.4,
     showPivotDot: false,
     discHeatAlpha,
+    backfireAlpha,
+    slipstreamActive: Boolean(sim.slipstreamActive),
   });
 }

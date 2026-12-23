@@ -1,14 +1,12 @@
 /**
- * PAR MOTOR — GARAJE DE AUTOS PROYECTO & PREPARACIÓN TOUGE (#8)
- *
- * 4 vehículos coleccionables con geometría real 1:1 (metros), tracción diferenciada
- * (FWD vs. RWD), relaciones de caja reales (6MT, M46 4V+Overdrive, 5MT corta),
- * 5 árboles de mejoras mecánicas con explicación física real y setup de chasis.
+ * PAR MOTOR — GARAJE DE AUTOS PROYECTO, TUNING CON COMPROMISOS REALES (DYNO)
+ * Y PERSONALIZACIÓN VISUAL TUERCA (#2, #6, #8)
  */
 
 export const PROJECT_CARS = [
   {
     id: 'mazda3-bp',
+    spriteKey: 'mazda3_sedan',
     name: 'Mazda 3 Sedán BP 2.0 Skyactiv-G',
     shortName: 'Mazda 3 BP',
     tagline: 'Tu Auto Base · FWD Equilibrado con G-Vectoring',
@@ -18,7 +16,6 @@ export const PROJECT_CARS = [
     unlockPrice: 0,
     starter: true,
     bayKey: 'mazda',
-    spriteKey: 'mazda3_sedan',
     bodyStyle: 'sedan',
     length: 4.66,
     width: 1.795,
@@ -32,12 +29,14 @@ export const PROJECT_CARS = [
     bodyColor: '#C22520',
     bodyHighlight: '#EA4A42',
     bodyDark: '#7C1411',
+    basePaintHue: 2, // Soul Red base hue in sprite
+    paintMode: 'hue_shift',
     accentBadge: 'M3',
     hasPopups: false,
     hasPandaHood: false,
-    // Stock mechanical baseline
     baseMassKg: 1350,
     basePowerHp: 155,
+    baseTorqueNm: 200,
     baseMu: 0.93,
     baseBrakeDecel: 8.6,
     baseFadeTempC: 245,
@@ -51,10 +50,11 @@ export const PROJECT_CARS = [
     engineBrakeFactor: 0.88,
     gvcEnabled: true,
     kenjiNote:
-      '“Noble, predecible y con alta compresión atmosférica. En subida fuerte si aceleras a fondo doblando saturarás el tren delantero: dosifica gas y aprovecha su chasis rígido.”',
+      '“Noble, predecible y con alta compresión 13:1. En subida fuerte si aceleras a fondo doblando saturarás el tren delantero: ajusta el reparto de frenos para ayudar a rotar la cola entrando.”',
   },
   {
     id: 'volvo-245-turbo',
+    spriteKey: 'volvo_245',
     name: 'Volvo 245 "Ladrillo Sueco" Redblock',
     shortName: 'Volvo 245 RWD',
     tagline: 'Casco Clásico · Tracción Trasera + Caja M46 con Overdrive',
@@ -64,7 +64,6 @@ export const PROJECT_CARS = [
     unlockPrice: 420,
     starter: false,
     bayKey: 'volvo',
-    spriteKey: 'volvo_245',
     bodyStyle: 'wagon',
     length: 4.79,
     width: 1.71,
@@ -78,11 +77,14 @@ export const PROJECT_CARS = [
     bodyColor: '#CBB994',
     bodyHighlight: '#E6D9BC',
     bodyDark: '#877656',
+    basePaintHue: 38, // Champagne Beige base hue
+    paintMode: 'beige_shift',
     accentBadge: '245',
     hasPopups: false,
     hasPandaHood: false,
     baseMassKg: 1330,
     basePowerHp: 118,
+    baseTorqueNm: 175,
     baseMu: 0.89,
     baseBrakeDecel: 8.1,
     baseFadeTempC: 235,
@@ -96,10 +98,11 @@ export const PROJECT_CARS = [
     engineBrakeFactor: 0.94,
     gvcEnabled: false,
     kenjiNote:
-      '“Empieza como un tanque familiar pesado, pero su bloque B21 de hierro fundido aguanta turbo Grupo A y su batalla larga hace que los derrapes RWD sean súper fáciles de controlar con contravolante.”',
+      '“Su bloque B21 de hierro fundido nació para aguantar un Turbo Grupo A gigante. Con turbo grande tendrás lag abajo de 3.400 RPM, pero cuando infle en subida te va a pegar al respaldo.”',
   },
   {
     id: 'miata-na',
+    spriteKey: 'miata_na',
     name: 'Roadster NA 1.8 Lightweight (Miata)',
     shortName: 'Roadster NA',
     tagline: 'Pluma 50:50 · Doble Horquilla en las 4 Ruedas & Faros Pop-Up',
@@ -109,7 +112,6 @@ export const PROJECT_CARS = [
     unlockPrice: 680,
     starter: false,
     bayKey: 'chassis',
-    spriteKey: 'miata_na',
     bodyStyle: 'coupe',
     length: 3.95,
     width: 1.675,
@@ -123,11 +125,14 @@ export const PROJECT_CARS = [
     bodyColor: '#1E6BD6',
     bodyHighlight: '#4D94F7',
     bodyDark: '#124085',
+    basePaintHue: 211, // Mariner Blue base hue
+    paintMode: 'hue_shift',
     accentBadge: 'NA',
     hasPopups: true,
     hasPandaHood: false,
     baseMassKg: 990,
     basePowerHp: 131,
+    baseTorqueNm: 152,
     baseMu: 0.97,
     baseBrakeDecel: 9.2,
     baseFadeTempC: 265,
@@ -141,20 +146,20 @@ export const PROJECT_CARS = [
     engineBrakeFactor: 0.92,
     gvcEnabled: false,
     kenjiNote:
-      '“Con menos de una tonelada no castiga los frenos en bajada y cambia de dirección en chicanas como un kart. En subida no desperdicies inercia: mantén las agujas arriba de 4.000 RPM.”',
+      '“Con 990 kg cambia de apoyo como un bisturí. Si le montas un Compresor Volumétrico sale disparado de horquillas lentas; con ITBs grita hasta 8.000 RPM como un auto de carrera.”',
   },
   {
     id: 'ae86-trueno',
+    spriteKey: 'ae86_trueno',
     name: 'Hachi-Roku AE86 GT-Apex 4A-GE',
     shortName: 'AE86 Trueno',
-    tagline: 'Leyenda del Touge · 940 kg, Twin-Cam 7.600 RPM & Pintura Panda',
+    tagline: 'Leyenda del Touge · 940 kg, Twin-Cam & Pintura Panda',
     origin: 'Tahara, Japón',
     drivetrain: 'rwd',
     drivetrainLabel: 'RWD · 5MT T50 Touge',
     unlockPrice: 950,
     starter: false,
     bayKey: 'turbo',
-    spriteKey: 'ae86_trueno',
     bodyStyle: 'hatchback',
     length: 4.18,
     width: 1.625,
@@ -168,11 +173,14 @@ export const PROJECT_CARS = [
     bodyColor: '#ECEAE4',
     bodyHighlight: '#FFFFFF',
     bodyDark: '#B7B4AC',
+    basePaintHue: 0,
+    paintMode: 'panda_white',
     accentBadge: '86',
     hasPopups: true,
     hasPandaHood: true,
     baseMassKg: 940,
     basePowerHp: 130,
+    baseTorqueNm: 149,
     baseMu: 0.96,
     baseBrakeDecel: 9.3,
     baseFadeTempC: 270,
@@ -186,7 +194,7 @@ export const PROJECT_CARS = [
     engineBrakeFactor: 1.0,
     gvcEnabled: false,
     kenjiNote:
-      '“El rey indiscutido del descenso nocturno. Abajo de 4.200 RPM parece dormido, pero si lo llevas aullando entre 4.500 y 7.500 RPM con freno motor y rotación trasera, ningún auto pesado puede seguirle el ritmo en horquillas.”',
+      '“Con los 4 cuerpos independientes (ITBs 20V Grupo A) pierde fuerza abajo de 4.200 RPM, pero estira hasta casi 8.500 RPM con respuesta telepática al pie derecho en pleno descenso.”',
   },
 ];
 
@@ -298,39 +306,39 @@ export const UPGRADE_CATEGORIES = [
   },
   {
     id: 'power',
-    name: 'Motor, Admisión & Inducción',
+    name: 'Bloque Motor & Flujo Base',
     icon: '⚡',
-    physicsTarget: 'Par en Subida y Rango RPM',
+    physicsTarget: 'Base Volumétrica para el Banco Dyno',
     tiers: [
       {
         level: 0,
-        name: 'Motor Original de Fábrica',
+        name: 'Internos y Admisión Originales',
         price: 0,
         badge: 'STOCK',
         hpMul: 1.0,
         redlineAdd: 0,
         lowTorqueBoost: 0,
-        desc: 'Configuración original confiable; exige elegir muy bien la marcha para no caer de vueltas en subidas del +10%.',
+        desc: 'Configuración original confiable; exige elegir muy bien la marcha para no caer de vueltas en subidas.',
       },
       {
         level: 1,
-        name: 'Admisión Fría + Escape Inox + Puesta a Punto',
+        name: 'Admisión Fría + Múltiple Inox 4-2-1 + ECU',
         price: 240,
-        badge: '+15% PAR & RESPUESTA',
-        hpMul: 1.15,
-        redlineAdd: 250,
-        lowTorqueBoost: 0.12,
-        desc: 'Mejora el llenado volumétrico (VE) a medio y alto régimen para trepar cuestas sin ahogarse.',
+        badge: '+14% FLUJO & SONIDO',
+        hpMul: 1.14,
+        redlineAdd: 200,
+        lowTorqueBoost: 0.08,
+        desc: 'Desahoga el barrido de gases y habilita elegir Carácter de Inducción especializado en la Sala Dyno.',
       },
       {
         level: 2,
-        name: 'Preparación Etapa 2 (Turbo Grupo A / Levas / ITBs)',
+        name: 'Internos Forjados & Culata Porteada Etapa 2',
         price: 490,
-        badge: '+32% POTENCIA +500 RPM',
-        hpMul: 1.32,
-        redlineAdd: 500,
-        lowTorqueBoost: 0.24,
-        desc: 'Kit Turbo Intercooler B21ET en el Volvo, cuerpos independientes 20V en el AE86 o levas Skyactiv Sport.',
+        badge: '+26% BASE FORJADA',
+        hpMul: 1.26,
+        redlineAdd: 350,
+        lowTorqueBoost: 0.14,
+        desc: 'Bielas y pistones listos para soportar ITBs de 8.400 RPM o alta presión de Turbo en el Dinamómetro.',
       },
     ],
   },
@@ -368,6 +376,68 @@ export const UPGRADE_CATEGORIES = [
         desc: 'Envía par a la rueda exterior apoyada: catapulta el auto hacia arriba al salir de cada vértice cerrado.',
       },
     ],
+  },
+];
+
+/**
+ * #2 TUNING CON COMPROMISOS MECÁNICOS REALES (TRADE-OFFS EN EL DYNO Y EN PISTA)
+ */
+export const ENGINE_CHARACTERS = [
+  {
+    id: 'balanced_oem',
+    name: 'Pleno Atmosférico / Mapa Lineal',
+    price: 0,
+    badge: 'EQUILIBRADO · 0 LAG',
+    lowTorqueMul: 1.0,
+    midTorqueMul: 1.0,
+    highPowerMul: 1.0,
+    redlineDelta: 0,
+    turboLagSec: 0,
+    hasTurboWhistle: false,
+    pros: 'Curva predecible desde ralentí hasta el corte, cero lag y mínima fatiga térmica.',
+    cons: 'Sin la patada explosiva de un turbo grande ni el techo de 8.400 RPM de los ITBs.',
+  },
+  {
+    id: 'itb_highrev',
+    name: 'Cuerpos Independientes (ITBs) + Levas 272°',
+    price: 260,
+    badge: '+750 RPM · RESPUESTA INSTANTÁNEA',
+    lowTorqueMul: 0.86, // Trade-off: pierde bajos por cruce de levas!
+    midTorqueMul: 0.98,
+    highPowerMul: 1.18, // Explota arriba de 5.200 RPM!
+    redlineDelta: 750,
+    turboLagSec: 0,
+    hasTurboWhistle: false,
+    pros: 'Respuesta telepática al acelerador (0.00s lag) para modular derrapes y +750 RPM extra de grito agudo.',
+    cons: 'Pierde 14% de par abajo de 3.800 RPM: si no rebajas marcha en subida, el motor queda vacío.',
+  },
+  {
+    id: 'big_turbo',
+    name: 'Turbocompresor Grande Grupo A + Intercooler',
+    price: 320,
+    badge: '+28% PATADA BOOST · TURBO LAG',
+    lowTorqueMul: 0.82, // Trade-off: baja compresión fuera de boost!
+    midTorqueMul: 1.24,
+    highPowerMul: 1.26,
+    redlineDelta: 150,
+    turboLagSec: 0.55, // Tarda ~0.55s en cargar presión tras soltar el gas!
+    hasTurboWhistle: true,
+    pros: 'Montaña brutal de par desde media vuelta (+26% CV) que devora rectas y subidas empinadas.',
+    cons: 'Sufre Turbo Lag (0.55s en cargar bar): debes anticipar el gas antes del ápice y dosificar cuando entra el golpe de boost.',
+  },
+  {
+    id: 'supercharger_mid',
+    name: 'Compresor Volumétrico Roots (Torque Inmediato)',
+    price: 280,
+    badge: '+24% PAR BAJO/MEDIO · TECHO CORTO',
+    lowTorqueMul: 1.25, // Empuja desde el sótano!
+    midTorqueMul: 1.18,
+    highPowerMul: 0.96, // Trade-off: arrastre parasitario arriba!
+    redlineDelta: -250,
+    turboLagSec: 0.04,
+    hasTurboWhistle: false,
+    pros: 'Torque instantáneo desde 2.000 RPM sin esperar turbina: te saca catapultado de horquillas de 1ª y 2ª.',
+    cons: 'Pierde eficiencia a muy altas RPM (-250 RPM de corte) frente a los ITBs o al Turbo grande.',
   },
 ];
 
@@ -413,14 +483,122 @@ export const SETUP_PRESETS = {
   ],
 };
 
+export const FINE_TUNE_DEFAULTS = {
+  boostMapPct: 0, // -10 .. +15 (%)
+  brakeBiasPct: 60, // 52 .. 68 (% delantero)
+  tirePsi: 31, // 26 .. 36 (PSI)
+  suspStiffness: 3, // 1 .. 5
+};
+
+/**
+ * #6 CATÁLOGO DE PERSONALIZACIÓN ESTÉTICA TUERCA (PINTURAS, LLANTAS, CÁLIPERS, FAROS Y ESCAPE/AERO)
+ */
+export const VISUAL_CATALOG = {
+  paints: [
+    { id: 'factory', name: 'Color Original de Catálogo', price: 0, swatch: null, targetHue: null },
+    { id: 'classic_red', name: 'Rojo Competición / Shinriku', price: 110, swatch: '#D62420', targetHue: 3, satMul: 1.18, lumShift: -0.02 },
+    { id: 'midnight_blue', name: 'Azul Medianoche Wangan', price: 120, swatch: '#1B3F8B', targetHue: 222, satMul: 1.12, lumShift: -0.1 },
+    { id: 'sunburst_yellow', name: 'Amarillo Sunburst Touge', price: 130, swatch: '#EAB308', targetHue: 47, satMul: 1.25, lumShift: 0.04 },
+    { id: 'gunmetal_dark', name: 'Gris Gunmetal Forjado', price: 120, swatch: '#4B5563', targetHue: 215, satMul: 0.22, lumShift: -0.12 },
+    {
+      id: 'trophy_brg_gold',
+      name: 'Verde Racing & Oro Campeón',
+      price: 0,
+      bossUnlockId: 'elena-miata',
+      bossLabel: 'Trofeo Jefe #4 Elena',
+      swatch: '#155E3B',
+      targetHue: 152,
+      satMul: 1.05,
+      lumShift: -0.11,
+    },
+  ],
+  rims: [
+    { id: 'oem', name: 'Aleación Original OEM', price: 0, rimCol: '#9CA3AF', spokeStyle: 'oem' },
+    { id: 'watanabe', name: 'RS Watanabe 8-Rayos Gunmetal', price: 130, rimCol: '#374151', lipCol: '#D1D5DB', spokeStyle: 'eight' },
+    { id: 'te37', name: 'Volk Racing TE37 Bronce Forjado', price: 170, rimCol: '#92613A', lipCol: '#C58F63', spokeStyle: 'six' },
+    {
+      id: 'bbs_gold',
+      name: 'BBS Super RS Malla Dorada',
+      price: 0,
+      bossUnlockId: 'ramiro-wrx',
+      bossLabel: 'Trofeo Jefe #3 Ramiro',
+      rimCol: '#EAB308',
+      lipCol: '#F3F4F6',
+      spokeStyle: 'mesh',
+    },
+  ],
+  calipers: [
+    { id: 'silver', name: 'Cáliper Hierro/Plata OEM', price: 0, color: '#9CA3AF' },
+    { id: 'brembo_red', name: 'Rojo Brembo Competición', price: 65, color: '#EF4444' },
+    { id: 'endless_blue', name: 'Azul Endless Japón', price: 75, color: '#38BDF8' },
+    { id: 'spoon_gold', name: 'Oro Anodizado Nissin/Endless', price: 80, color: '#FACC15' },
+  ],
+  headlights: [
+    { id: 'warm_oem', name: 'Halógenos Cálidos de Época', price: 0, beamRgba: '255, 245, 192', fogYellow: false },
+    {
+      id: 'jdm_yellow',
+      name: 'Neblineros Amarillos JDM 90s',
+      price: 95,
+      bossUnlockId: 'lucas-vtec',
+      bossLabel: 'Gratis al vencer Jefe #1 (o $95)',
+      beamRgba: '255, 214, 46',
+      fogYellow: true,
+    },
+    { id: 'xenon_ice', name: 'Proyectores HID 6000K Hielo', price: 115, beamRgba: '190, 236, 255', fogYellow: false },
+  ],
+  exhaustAero: [
+    { id: 'oem', name: 'Escape y Parachoques Original', price: 0, hasCannon: false, hasBackfire: false, hasAero: false },
+    {
+      id: 'jdm_cannon',
+      name: 'Cañón Inox JDM + Fogonazo Backfire',
+      price: 140,
+      bossUnlockId: 'sofia-gti',
+      bossLabel: 'Gratis al vencer Jefe #2 (o $140)',
+      hasCannon: true,
+      hasBackfire: true,
+      hasAero: false,
+    },
+    {
+      id: 'touge_aero',
+      name: 'Kit Touge Carbono (Splitter + Alerón GT + Escape Flama)',
+      price: 260,
+      bossUnlockId: 'hector-944',
+      bossLabel: 'Trofeo Jefe Final #5 (o $260)',
+      hasCannon: true,
+      hasBackfire: true,
+      hasAero: true,
+    },
+  ],
+};
+
+export const DEFAULT_VISUAL_SPEC = {
+  paintId: 'factory',
+  rimsId: 'oem',
+  caliperId: 'silver',
+  headlightId: 'warm_oem',
+  exhaustAeroId: 'oem',
+};
+
 export const DEFAULT_GARAGE_STATE = {
   ownedCars: ['mazda3-bp'],
   activeCarId: 'mazda3-bp',
   upgrades: {
     'mazda3-bp': { tires: 0, brakes: 0, suspension: 0, power: 0, drivetrain: 0 },
   },
+  engineCharacters: {
+    'mazda3-bp': 'balanced_oem',
+  },
+  unlockedCharacters: {
+    'mazda3-bp': ['balanced_oem'],
+  },
   setups: {
-    'mazda3-bp': { balance: 'neutral', finalDrive: 'balanced' },
+    'mazda3-bp': { balance: 'neutral', finalDrive: 'balanced', ...FINE_TUNE_DEFAULTS },
+  },
+  visuals: {
+    'mazda3-bp': { ...DEFAULT_VISUAL_SPEC },
+  },
+  unlockedVisuals: {
+    'mazda3-bp': ['paint:factory', 'rims:oem', 'calipers:silver', 'headlights:warm_oem', 'exhaustAero:oem'],
   },
 };
 
@@ -432,14 +610,118 @@ export function normalizeGarageState(raw) {
     ownedCars: owned,
     activeCarId,
     upgrades: typeof raw.upgrades === 'object' && raw.upgrades ? raw.upgrades : DEFAULT_GARAGE_STATE.upgrades,
+    unlockedUpgrades: typeof raw.unlockedUpgrades === 'object' && raw.unlockedUpgrades ? raw.unlockedUpgrades : {},
+    engineCharacters:
+      typeof raw.engineCharacters === 'object' && raw.engineCharacters
+        ? raw.engineCharacters
+        : DEFAULT_GARAGE_STATE.engineCharacters,
+    unlockedCharacters:
+      typeof raw.unlockedCharacters === 'object' && raw.unlockedCharacters
+        ? raw.unlockedCharacters
+        : DEFAULT_GARAGE_STATE.unlockedCharacters,
     setups: typeof raw.setups === 'object' && raw.setups ? raw.setups : DEFAULT_GARAGE_STATE.setups,
+    visuals: typeof raw.visuals === 'object' && raw.visuals ? raw.visuals : DEFAULT_GARAGE_STATE.visuals,
+    unlockedVisuals:
+      typeof raw.unlockedVisuals === 'object' && raw.unlockedVisuals
+        ? raw.unlockedVisuals
+        : DEFAULT_GARAGE_STATE.unlockedVisuals,
   };
 }
 
 /**
- * Calcula las especificaciones físicas exactas de un vehículo combinando su base,
- * sus mejoras compradas en el garaje (o un override fijo para el Reto Diario en igualdad).
+ * Evalúa el multiplicador real de par motor a un RPM dado según el Carácter de Inducción elegido.
+ * Se usa IDÉNTICO en los rodillos del Banco Dyno y en la simulación física a 60 FPS en pista!
  */
+export function evaluateTorqueShapeAtRpm(rpm, spec) {
+  const idle = spec.idleRpm || 800;
+  const lowPeak = spec.torquePeakLow || 3400;
+  const highPeak = spec.torquePeakHigh || 5800;
+  const redline = spec.redlineRpm || 6600;
+  const charObj =
+    ENGINE_CHARACTERS.find((c) => c.id === spec.engineCharacterId) || ENGINE_CHARACTERS[0];
+
+  // Base volumetric efficiency bell curve
+  let baseCurve = 0.72;
+  if (rpm <= lowPeak) {
+    const u = Math.max(0, (rpm - idle) / Math.max(400, lowPeak - idle));
+    baseCurve = 0.62 + (spec.lowTorqueBoost || 0) * 0.4 + 0.38 * Math.sin(u * (Math.PI / 2));
+  } else if (rpm <= highPeak) {
+    const u = (rpm - lowPeak) / Math.max(400, highPeak - lowPeak);
+    baseCurve = 1.0 + 0.03 * Math.sin(u * Math.PI);
+  } else {
+    const u = Math.min(1.15, (rpm - highPeak) / Math.max(300, redline - highPeak));
+    baseCurve = Math.max(0.76, 1.0 - u * 0.16);
+  }
+
+  // Apply chosen Induction Character shape (ITB top-end scream vs Big Turbo mid/top surge vs Supercharger low grunt!)
+  const rpmNorm = Math.max(0, Math.min(1, (rpm - idle) / Math.max(1000, redline - idle)));
+  let charMul = 1.0;
+  if (rpmNorm < 0.38) {
+    const t = rpmNorm / 0.38;
+    charMul = charObj.lowTorqueMul * (1 - t) + charObj.midTorqueMul * t;
+  } else if (rpmNorm < 0.72) {
+    const t = (rpmNorm - 0.38) / 0.34;
+    charMul = charObj.midTorqueMul * (1 - t * 0.3) + charObj.highPowerMul * (t * 0.3);
+  } else {
+    const t = (rpmNorm - 0.72) / 0.28;
+    charMul = charObj.midTorqueMul * 0.2 * (1 - t) + charObj.highPowerMul * (0.8 + 0.2 * t);
+  }
+
+  // Map / Boost ECU fine-tune slider (-10% .. +15%)
+  const mapBoostMul = 1 + ((spec.fineTune?.boostMapPct || 0) / 100) * 0.75;
+  return baseCurve * charMul * mapBoostMul;
+}
+
+/**
+ * Genera la curva completa para el Banco de Rodillos (Dyno): Par (Nm) y Potencia (CV) cada 200 RPM.
+ */
+export function computeDynoCurve(spec) {
+  const startRpm = 1200;
+  const endRpm = spec.redlineRpm;
+  const basePeakNm = (spec.baseTorqueNm || 170) * (spec.rawHpMul || 1);
+  const points = [];
+  let peakHp = 0;
+  let peakHpRpm = startRpm;
+  let peakNm = 0;
+  let peakNmRpm = startRpm;
+
+  for (let rpm = startRpm; rpm <= endRpm; rpm += 150) {
+    const shape = evaluateTorqueShapeAtRpm(rpm, spec);
+    const torqueNm = Math.round(basePeakNm * shape);
+    // Potencia métrica CV = (Par_Nm * RPM) / 7023.5
+    const powerHp = Math.round((torqueNm * rpm) / 7023.5);
+    if (torqueNm > peakNm) {
+      peakNm = torqueNm;
+      peakNmRpm = rpm;
+    }
+    if (powerHp > peakHp) {
+      peakHp = powerHp;
+      peakHpRpm = rpm;
+    }
+    points.push({ rpm, torqueNm, powerHp });
+  }
+
+  // Ensure exact redline endpoint is included
+  if (points[points.length - 1]?.rpm !== endRpm) {
+    const shape = evaluateTorqueShapeAtRpm(endRpm, spec);
+    const torqueNm = Math.round(basePeakNm * shape);
+    const powerHp = Math.round((torqueNm * endRpm) / 7023.5);
+    if (powerHp > peakHp) {
+      peakHp = powerHp;
+      peakHpRpm = endRpm;
+    }
+    points.push({ rpm: endRpm, torqueNm, powerHp });
+  }
+
+  return {
+    points,
+    peakHp,
+    peakHpRpm,
+    peakNm,
+    peakNmRpm,
+  };
+}
+
 export function computeEffectiveCarSpec(carId, garageState, overridePreset = null) {
   const base = PROJECT_CARS.find((c) => c.id === carId) || PROJECT_CARS[0];
   const norm = normalizeGarageState(garageState);
@@ -451,10 +733,23 @@ export function computeEffectiveCarSpec(carId, garageState, overridePreset = nul
     power: 0,
     drivetrain: 0,
   };
-  const setup = overridePreset?.setup || norm.setups?.[base.id] || {
-    balance: 'neutral',
-    finalDrive: 'balanced',
+  const rawSetup = overridePreset?.setup || norm.setups?.[base.id] || {};
+  const setup = {
+    balance: rawSetup.balance || 'neutral',
+    finalDrive: rawSetup.finalDrive || 'balanced',
+    boostMapPct: rawSetup.boostMapPct ?? FINE_TUNE_DEFAULTS.boostMapPct,
+    brakeBiasPct: rawSetup.brakeBiasPct ?? FINE_TUNE_DEFAULTS.brakeBiasPct,
+    tirePsi: rawSetup.tirePsi ?? FINE_TUNE_DEFAULTS.tirePsi,
+    suspStiffness: rawSetup.suspStiffness ?? FINE_TUNE_DEFAULTS.suspStiffness,
   };
+
+  const engineCharacterId =
+    overridePreset?.engineCharacterId || norm.engineCharacters?.[base.id] || 'balanced_oem';
+  const charObj =
+    ENGINE_CHARACTERS.find((c) => c.id === engineCharacterId) || ENGINE_CHARACTERS[0];
+
+  const visualRaw = overridePreset?.visuals || norm.visuals?.[base.id] || DEFAULT_VISUAL_SPEC;
+  const visuals = { ...DEFAULT_VISUAL_SPEC, ...visualRaw };
 
   const getTier = (catId, lvl) => {
     const cat = UPGRADE_CATEGORIES.find((c) => c.id === catId);
@@ -471,43 +766,54 @@ export function computeEffectiveCarSpec(carId, garageState, overridePreset = nul
   const balOpt = SETUP_PRESETS.balance.find((b) => b.id === setup.balance) || SETUP_PRESETS.balance[1];
   const fdOpt = SETUP_PRESETS.finalDrive.find((f) => f.id === setup.finalDrive) || SETUP_PRESETS.finalDrive[0];
 
+  // Fine-tune PSI & Stiffness effects!
+  const psiOffset = setup.tirePsi - 31; // +PSI = sharper response, slightly less wet/crest compliance
+  const stiffOffset = setup.suspStiffness - 3; // -2 .. +2
+  const aeroVisual = VISUAL_CATALOG.exhaustAero.find((e) => e.id === visuals.exhaustAeroId);
+  const aeroDownforceMu = aeroVisual?.hasAero ? 0.02 : 0;
+
   const massKg = Math.max(820, base.baseMassKg - (tDrv.massCutKg || 0));
-  const powerHp = Math.round(base.basePowerHp * (tPow.hpMul || 1));
-  const mu = Number((base.baseMu + (tTire.muAdd || 0)).toFixed(3));
+  const mu = Number((base.baseMu + (tTire.muAdd || 0) + aeroDownforceMu - Math.abs(psiOffset) * 0.0025).toFixed(3));
   const weightFactor = base.baseMassKg / massKg;
-  const brakeDecel = Number(((base.baseBrakeDecel + (tBrake.brakeAdd || 0)) * Math.sqrt(weightFactor)).toFixed(2));
-  const fadeTempC = base.baseFadeTempC + (tBrake.fadeAddC || 0);
+
+  // Brake bias away from ideal 60% slightly trims straight-line max stop if extreme, while rear bias (<58%) adds trail-brake rotation!
+  const biasDiffFrom60 = setup.brakeBiasPct - 60;
+  const biasStopFactor = 1 - Math.abs(biasDiffFrom60) * 0.004;
+  const brakeDecel = Number(
+    ((base.baseBrakeDecel + (tBrake.brakeAdd || 0)) * Math.sqrt(weightFactor) * biasStopFactor).toFixed(2),
+  );
+  // Aggressive ECU boost map (+15%) lowers thermal headroom slightly (trade-off!)
+  const fadeTempC = Math.round(base.baseFadeTempC + (tBrake.fadeAddC || 0) - Math.max(0, setup.boostMapPct) * 1.2);
   const coolingMul = tBrake.coolMul || 1.0;
-  const turnResponse = Number((base.baseTurnResponse + (tSusp.turnAdd || 0) + balOpt.turnAdd).toFixed(2));
-  const crestStability = tSusp.crestStab || 0;
-  const redlineRpm = base.baseRedlineRpm + (tPow.redlineAdd || 0);
+
+  const turnResponse = Number(
+    (
+      base.baseTurnResponse +
+      (tSusp.turnAdd || 0) +
+      balOpt.turnAdd +
+      psiOffset * 0.14 +
+      stiffOffset * 0.42
+    ).toFixed(2),
+  );
+  const crestStability = Math.max(0, (tSusp.crestStab || 0) - stiffOffset * 0.06);
+  const redlineRpm = Math.max(5400, base.baseRedlineRpm + (tPow.redlineAdd || 0) + charObj.redlineDelta);
   const lowTorqueBoost = tPow.lowTorqueBoost || 0;
   const lsdLevel = tDrv.lsdLevel || 0;
+  const rawHpMul = tPow.hpMul || 1.0;
 
-  const gearMaxKmh = base.baseGearMaxKmh.map((v) => Math.round(v * fdOpt.ratioScale));
-  const powerToWeight = powerHp / (massKg / 1000); // HP per ton
-  // Base forward acceleration (m/s^2) scaled by power-to-weight and final drive
-  const peakAccelMs2 = Number(((2.7 + powerToWeight * 0.025) * fdOpt.accelMul).toFixed(2));
-
+  // Rearward brake bias (<58%) helps rotate tail under trail-braking!
+  const brakeRotationBoost = Math.max(-0.12, Math.min(0.22, (60 - setup.brakeBiasPct) * 0.024));
   const baseOversteer = base.drivetrain === 'rwd' ? 0.24 : -0.1;
-  const oversteerBias = baseOversteer + balOpt.oversteerDelta + (base.drivetrain === 'rwd' ? lsdLevel * 0.08 : 0);
+  const oversteerBias =
+    baseOversteer +
+    balOpt.oversteerDelta +
+    brakeRotationBoost +
+    stiffOffset * 0.03 +
+    (base.drivetrain === 'rwd' ? lsdLevel * 0.08 : 0);
 
-  // Normalized 0..100 UI spec bars
-  const ratings = {
-    grip: Math.min(100, Math.round(((mu - 0.82) / 0.34) * 100)),
-    braking: Math.min(100, Math.round(((brakeDecel - 7.5) / 4.2) * 55 + ((fadeTempC - 220) / 210) * 45)),
-    agility: Math.min(100, Math.round(((turnResponse - 5.8) / 6.8) * 100)),
-    climb: Math.min(100, Math.round(((powerToWeight - 80) / 115) * 85 + (fdOpt.id === 'short' ? 12 : 0) + lsdLevel * 8)),
-  };
-
-  const totalUpgradeLevels =
-    (upg.tires || 0) + (upg.brakes || 0) + (upg.suspension || 0) + (upg.power || 0) + (upg.drivetrain || 0);
-
-  return {
+  const prelimSpec = {
     ...base,
     massKg,
-    powerHp,
-    powerToWeight: Math.round(powerToWeight),
     mu,
     brakeDecel,
     fadeTempC,
@@ -517,13 +823,60 @@ export function computeEffectiveCarSpec(carId, garageState, overridePreset = nul
     redlineRpm,
     lowTorqueBoost,
     lsdLevel,
+    rawHpMul,
+    engineCharacterId: charObj.id,
+    engineCharacter: charObj,
+    turboLagSec: charObj.turboLagSec,
+    hasTurboWhistle: charObj.hasTurboWhistle || base.id === 'volvo-245-turbo' && (upg.power || 0) >= 2,
+    fineTune: setup,
+    visuals,
+  };
+
+  // Compute exact Dyno Power & Torque peaks from the shared torque curve!
+  const dyno = computeDynoCurve(prelimSpec);
+  const powerHp = dyno.peakHp;
+  const torqueNm = dyno.peakNm;
+
+  // Scale top speed of gears proportionally to new redlineRpm vs baseRedlineRpm AND finalDrive ratio!
+  const rpmRatio = redlineRpm / base.baseRedlineRpm;
+  const gearMaxKmh = base.baseGearMaxKmh.map((v) => Math.round(v * fdOpt.ratioScale * rpmRatio));
+  const powerToWeight = powerHp / (massKg / 1000);
+  const peakAccelMs2 = Number(((2.65 + powerToWeight * 0.0255) * fdOpt.accelMul).toFixed(2));
+
+  const ratings = {
+    grip: Math.min(100, Math.max(15, Math.round(((mu - 0.82) / 0.35) * 100))),
+    braking: Math.min(100, Math.max(15, Math.round(((brakeDecel - 7.5) / 4.3) * 55 + ((fadeTempC - 220) / 210) * 45))),
+    agility: Math.min(100, Math.max(15, Math.round(((turnResponse - 5.6) / 7.2) * 100))),
+    climb: Math.min(
+      100,
+      Math.max(15, Math.round(((powerToWeight - 78) / 130) * 84 + (fdOpt.id === 'short' ? 11 : 0) + lsdLevel * 8)),
+    ),
+  };
+
+  const totalUpgradeLevels =
+    (upg.tires || 0) + (upg.brakes || 0) + (upg.suspension || 0) + (upg.power || 0) + (upg.drivetrain || 0);
+
+  return {
+    ...prelimSpec,
+    powerHp,
+    torqueNm,
+    peakHpRpm: dyno.peakHpRpm,
+    peakNmRpm: dyno.peakNmRpm,
+    dynoPoints: dyno.points,
+    powerToWeight: Math.round(powerToWeight),
     gearMaxKmh,
     peakAccelMs2,
     oversteerBias,
+    brakeRotationBoost,
     upgrades: upg,
     setup,
     totalUpgradeLevels,
-    specClass: totalUpgradeLevels >= 7 ? 'TOUGE SPEC' : totalUpgradeLevels >= 3 ? 'CALLE PRO' : 'STOCK',
+    specClass:
+      totalUpgradeLevels >= 7 || charObj.id !== 'balanced_oem'
+        ? 'TOUGE SPEC'
+        : totalUpgradeLevels >= 3
+          ? 'CALLE PRO'
+          : 'STOCK',
     ratings,
   };
 }

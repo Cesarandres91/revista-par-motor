@@ -41,6 +41,7 @@ import {
   sampleGhostFrame,
 } from '../../data/parkingChallenges';
 import { CORNERING_TRACKS, evaluateTrackPosition } from '../../data/corneringTracks';
+import { computeEffectiveCarSpec } from '../../data/projectGarageData';
 import {
   drawRealisticGhostCar,
   drawRealisticParkedCar,
@@ -81,6 +82,7 @@ export default function WorkshopParkingStage({
   hasAckermannPerk = false,
   hasValetUpgrade = false,
   hasTougeNeon = false,
+  garageState = null,
   parkingStars = {},
   curveStars = {},
   onUpdateParkingStar,
@@ -99,7 +101,9 @@ export default function WorkshopParkingStage({
     return found >= 0 ? found : 0;
   });
   const [curveIdx, setCurveIdx] = useState(0);
-  const [selectedVehicleId, setSelectedVehicleId] = useState(initialVehicleId);
+  const [selectedVehicleId, setSelectedVehicleId] = useState(() =>
+    phase === 'practice' && garageState ? 'my-project-car' : initialVehicleId,
+  );
 
   const [steerUiMode, setSteerUiMode] = useState(() =>
     typeof window !== 'undefined' && window.innerWidth < 760 ? 'arrows' : 'wheel',
@@ -167,10 +171,23 @@ export default function WorkshopParkingStage({
     return PARKING_CHALLENGES[practiceIdx] || PARKING_CHALLENGES[0];
   }, [isPractice, challengeId, practiceIdx]);
 
+  const projectCarParkingSpec = useMemo(() => {
+    if (!garageState) return null;
+    const spec = computeEffectiveCarSpec(garageState.activeCarId || 'mazda3-bp', garageState);
+    return {
+      ...spec,
+      id: 'my-project-car',
+      curbTurnRadius: Number((spec.wheelbase / Math.sin((spec.maxSteerDeg * Math.PI) / 180)).toFixed(2)),
+    };
+  }, [garageState]);
+
   const activeVehicle = useMemo(() => {
     const targetId = isPractice ? selectedVehicleId : initialVehicleId;
+    if (isPractice && targetId === 'my-project-car' && projectCarParkingSpec) {
+      return projectCarParkingSpec;
+    }
     return PARKING_VEHICLES.find((v) => v.id === targetId) || PARKING_VEHICLES[0];
-  }, [isPractice, selectedVehicleId, initialVehicleId]);
+  }, [isPractice, selectedVehicleId, initialVehicleId, projectCarParkingSpec]);
 
   const track = CORNERING_TRACKS[curveIdx] || CORNERING_TRACKS[0];
 
@@ -1547,6 +1564,11 @@ export default function WorkshopParkingStage({
               onChange={(e) => setSelectedVehicleId(e.target.value)}
               aria-label="Seleccionar vehículo"
             >
+              {projectCarParkingSpec && (
+                <option value="my-project-car">
+                  ★ Mi Proyecto: {projectCarParkingSpec.shortName} ({projectCarParkingSpec.length.toFixed(2)}m)
+                </option>
+              )}
               {PARKING_VEHICLES.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.shortName} ({v.length.toFixed(2)}m)
