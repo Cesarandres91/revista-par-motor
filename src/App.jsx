@@ -4,10 +4,13 @@ import {
   Award,
   Car,
   FastForward,
+  Flame,
+  Flag,
   GraduationCap,
   Play,
   RotateCcw,
   ShoppingBag,
+  Wind,
   Wrench,
   XCircle,
 } from 'lucide-react';
@@ -32,6 +35,15 @@ import WorkshopParkingStage from './components/game/WorkshopParkingStage';
 import WorkbenchDiagnosticStage from './components/game/WorkbenchDiagnosticStage';
 import ToolMarketModal from './components/game/ToolMarketModal';
 import StudyAcademyModal from './components/game/StudyAcademyModal';
+import ProjectGarageModal from './components/game/ProjectGarageModal';
+import PilotAcademyStage from './components/game/PilotAcademyStage';
+import {
+  DEFAULT_GARAGE_STATE,
+  PROJECT_CARS,
+  normalizeGarageState,
+} from './data/projectGarageData';
+import { DRIFT_TRACKS, TOUGE_TRACKS } from './data/tougeTracksData';
+import { getTodayDateKey } from './utils/tougeGhostCodec';
 import { workshopAudio } from './utils/workshopAudio';
 
 const SAVE_KEY = 'par_motor_anime_game_v2';
@@ -225,6 +237,15 @@ export default function App() {
   const [solvedCases, setSolvedCases] = useState(() => saved?.solvedCases || {});
   const [parkingStars, setParkingStars] = useState(() => saved?.parkingStars || {});
   const [curveStars, setCurveStars] = useState(() => saved?.curveStars || {});
+  const [tougeStars, setTougeStars] = useState(() => saved?.tougeStars || {});
+  const [dailyCompletedDates, setDailyCompletedDates] = useState(() => saved?.dailyCompletedDates || {});
+  const [garageState, setGarageState] = useState(() => {
+    const norm = normalizeGarageState(saved?.garageState);
+    return {
+      ...norm,
+      unlockedUpgrades: saved?.garageState?.unlockedUpgrades || norm.upgrades || {},
+    };
+  });
   const [mentorLevel, setMentorLevel] = useState(() => saved?.mentorLevel || 'guided');
   const [safetyIncidents, setSafetyIncidents] = useState(() => saved?.safetyIncidents ?? 0);
   const [pendingChargebacks, setPendingChargebacks] = useState(() => saved?.pendingChargebacks ?? 0);
@@ -235,8 +256,10 @@ export default function App() {
   const [dayTipsEarned, setDayTipsEarned] = useState(0);
   const [declineToast, setDeclineToast] = useState(null);
 
-  // Global modals
+  // Global modals & pilot sub-mode
   const [marketOpen, setMarketOpen] = useState(false);
+  const [garageOpen, setGarageOpen] = useState(false);
+  const [pilotInitMode, setPilotInitMode] = useState('licenses'); // 'licenses' | 'daily'
   const [academyModal, setAcademyModal] = useState({ open: false, moduleId: null, initialTab: null });
 
   const activeCaseId = caseQueue[0] || ALL_CASES[0].id;
@@ -251,7 +274,11 @@ export default function App() {
   const hasValetUpgrade = ownedUpgrades.includes('upgrade_valet_helper');
   const hasTougeNeon = ownedUpgrades.includes('upgrade_touge_neon');
 
-  const isDrivingMode = stage === 'parking_in' || stage === 'parking_out' || stage === 'free_parking';
+  const isDrivingMode =
+    stage === 'parking_in' ||
+    stage === 'parking_out' ||
+    stage === 'free_parking' ||
+    stage === 'pilot_academy';
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'dark');
@@ -263,7 +290,7 @@ export default function App() {
       localStorage.setItem(
         SAVE_KEY,
         JSON.stringify({
-          stage: stage === 'free_parking' ? 'title' : stage,
+          stage: stage === 'free_parking' || stage === 'pilot_academy' ? 'title' : stage,
           caseQueue,
           dayNumber,
           casesAttendedToday,
@@ -280,6 +307,9 @@ export default function App() {
           solvedCases,
           parkingStars,
           curveStars,
+          tougeStars,
+          dailyCompletedDates,
+          garageState,
           mentorLevel,
           safetyIncidents,
           pendingChargebacks,
@@ -306,6 +336,9 @@ export default function App() {
     solvedCases,
     parkingStars,
     curveStars,
+    tougeStars,
+    dailyCompletedDates,
+    garageState,
     mentorLevel,
     safetyIncidents,
     pendingChargebacks,
@@ -317,8 +350,12 @@ export default function App() {
       workshopAudio.setSceneMusic('academy');
       return;
     }
-    if (marketOpen) {
+    if (marketOpen || garageOpen) {
       workshopAudio.setSceneMusic('market');
+      return;
+    }
+    if (stage === 'pilot_academy') {
+      workshopAudio.setSceneMusic('roadtest');
       return;
     }
     if (stage === 'title' || stage === 'finale') {
@@ -330,7 +367,7 @@ export default function App() {
     } else if (stage === 'workbench') {
       workshopAudio.setSceneMusic(currentCase.isNightTouge ? 'roadtest' : 'workbench');
     }
-  }, [stage, isDrivingMode, marketOpen, academyModal.open, currentCase.isNightTouge]);
+  }, [stage, isDrivingMode, marketOpen, garageOpen, academyModal.open, currentCase.isNightTouge]);
 
   const handleBuyTool = (toolId, cost) => {
     if (ownedTools.includes(toolId) || cash < cost) return;
@@ -363,6 +400,87 @@ export default function App() {
       ...prev,
       [trId]: Math.max(prev[trId] || 0, stars),
     }));
+  };
+
+  const handleUpdateTougeStar = (trId, stars) => {
+    setTougeStars((prev) => ({
+      ...prev,
+      [trId]: Math.max(prev[trId] || 0, stars),
+    }));
+  };
+
+  const handleEarnTrackReward = (amount) => {
+    if (amount > 0) {
+      setCash((c) => c + amount);
+    }
+  };
+
+  const handleMarkDailyCompleted = (dateKey, stars, elapsed) => {
+    setDailyCompletedDates((prev) => ({
+      ...prev,
+      [dateKey]: { stars, elapsed },
+    }));
+  };
+
+  const handleBuyProjectCar = (carId, price) => {
+    if (garageState.ownedCars.includes(carId) || cash < price) return;
+    setCash((c) => Math.max(0, c - price));
+    setGarageState((prev) => ({
+      ...prev,
+      ownedCars: [...prev.ownedCars, carId],
+      activeCarId: carId,
+      upgrades: {
+        ...prev.upgrades,
+        [carId]: prev.upgrades?.[carId] || { tires: 0, brakes: 0, suspension: 0, power: 0, drivetrain: 0 },
+      },
+      unlockedUpgrades: {
+        ...(prev.unlockedUpgrades || {}),
+        [carId]: prev.unlockedUpgrades?.[carId] || { tires: 0, brakes: 0, suspension: 0, power: 0, drivetrain: 0 },
+      },
+      setups: {
+        ...prev.setups,
+        [carId]: prev.setups?.[carId] || { balance: 'neutral', finalDrive: 'balanced' },
+      },
+    }));
+  };
+
+  const handleSelectActiveCar = (carId) => {
+    setGarageState((prev) =>
+      prev.ownedCars.includes(carId) ? { ...prev, activeCarId: carId } : prev,
+    );
+  };
+
+  const handleBuyOrEquipUpgrade = (carId, catId, level, cost) => {
+    if (cost > 0 && cash < cost) return;
+    if (cost > 0) setCash((c) => Math.max(0, c - cost));
+    setGarageState((prev) => {
+      const curUpg = prev.upgrades?.[carId] || { tires: 0, brakes: 0, suspension: 0, power: 0, drivetrain: 0 };
+      const curUnl = prev.unlockedUpgrades?.[carId] || curUpg;
+      return {
+        ...prev,
+        upgrades: {
+          ...prev.upgrades,
+          [carId]: { ...curUpg, [catId]: level },
+        },
+        unlockedUpgrades: {
+          ...(prev.unlockedUpgrades || {}),
+          [carId]: { ...curUnl, [catId]: Math.max(curUnl[catId] || 0, level) },
+        },
+      };
+    });
+  };
+
+  const handleUpdateCarSetup = (carId, setupKey, value) => {
+    setGarageState((prev) => {
+      const curSet = prev.setups?.[carId] || { balance: 'neutral', finalDrive: 'balanced' };
+      return {
+        ...prev,
+        setups: {
+          ...prev.setups,
+          [carId]: { ...curSet, [setupKey]: value },
+        },
+      };
+    });
   };
 
   const resetFullCareer = () => {
@@ -516,6 +634,8 @@ export default function App() {
   const attendedCount = solvedEntries.length;
   const careerRank = computeCareerRank(reputation, honestCount, attendedCount, safetyIncidents);
   const slotStars = parkingStars[currentCase.parkingChallengeId] || 0;
+  const totalTougeStars = Object.values(tougeStars).reduce((sum, s) => sum + (s || 0), 0);
+  const todayDone = Boolean(dailyCompletedDates[getTodayDateKey()]);
   const clientPortrait =
     ANIME_CLIENTS[currentCase.clientId] ||
     ANIME_CLIENTS[currentCase.clientFallbackId] ||
@@ -570,16 +690,40 @@ export default function App() {
 
             <button
               type="button"
+              className="ag-hud-nav-btn garage-glow"
+              onClick={() => setGarageOpen(true)}
+              title="Box Personal: Comprar y preparar tus Autos Proyecto"
+            >
+              <Flame size={13} /> Garaje ({garageState.ownedCars.length}/{PROJECT_CARS.length})
+            </button>
+
+            <button
+              type="button"
               className="ag-hud-nav-btn academy-glow"
+              onClick={() => {
+                workshopAudio.setEnabled(true);
+                workshopAudio.silenceEngine();
+                setPilotInitMode('licenses');
+                setStage('pilot_academy');
+              }}
+              title="Academia de Piloto: 8 Pistas con Subidas/Bajadas, Escuela de Derrape, Marchas 1ª-6ª y Reto Diario"
+            >
+              <Flag size={13} /> Piloto &amp; Drift ({totalTougeStars}/{(TOUGE_TRACKS.length + DRIFT_TRACKS.length) * 3}★)
+            </button>
+
+            <button
+              type="button"
+              className="ag-hud-nav-btn"
               onClick={() => setAcademyModal({ open: true, moduleId: null, initialTab: 'mentor-classes' })}
             >
-              <GraduationCap size={14} /> Clases &amp; Estudiar ({completedMentorClasses.length}/10)
+              <GraduationCap size={14} /> Estudiar ({completedMentorClasses.length}/10)
             </button>
 
             <button
               type="button"
               className="ag-hud-nav-btn"
               onClick={() => {
+                workshopAudio.setEnabled(true);
                 workshopAudio.silenceEngine();
                 setStage('free_parking');
               }}
@@ -600,14 +744,14 @@ export default function App() {
             <div className="ag-hero-gradient" />
             <div className="ag-hero-content">
               <span className="anime-kicker-badge">
-                <Wrench size={13} /> {ALL_CASES.length} AUTOS Y CASOS REALES · 12 ESTACIONAMIENTOS + MODO FANTASMA
+                <Wrench size={13} /> {ALL_CASES.length} CASOS REALES · 8 PISTAS TOUGE CON PENDIENTES · GARAJE PROYECTO &amp; RETO DIARIO
               </span>
               <h1>
                 Encuentra la falla real.<br />
-                <span>Destapa la estafa.</span>
+                <span>Domina el Touge.</span>
               </h1>
               <p className="ag-hero-lead">
-                Cada día llegan clientes distintos —desde un Corsa, Corolla o Hilux hasta Golf GTI Turbo, Prius Híbrido, AE86 y Porsche 944—. Tú decides a quién recibir, estacionas su auto en tu patio, mides bajo el capó y sellas tu dictamen honesto.
+                Diagnostica 33 vehículos reales sin estafar a ningún cliente, invierte tus ganancias en tu propio Garaje de Autos Proyecto (Mazda 3, Volvo 245 Turbo, Roadster NA y AE86) y entrena en pistas de montaña con subidas, bajadas, caja manual 1ª–6ª, Línea Ideal dinámica y Reto Diario.
               </p>
 
               <div className="ag-hero-cta-row">
@@ -629,9 +773,54 @@ export default function App() {
                 <button
                   type="button"
                   className="anime-btn-accent"
+                  onClick={() => {
+                    workshopAudio.setEnabled(true);
+                    setPilotInitMode('licenses');
+                    setStage('pilot_academy');
+                  }}
+                >
+                  <Flag size={15} /> Academia de Piloto ({totalTougeStars}/{(TOUGE_TRACKS.length + DRIFT_TRACKS.length) * 3}★)
+                </button>
+
+                <button
+                  type="button"
+                  className="anime-btn-ghost"
+                  style={{ borderColor: 'rgba(192, 132, 252, 0.7)', color: '#efd8ff' }}
+                  onClick={() => {
+                    workshopAudio.setEnabled(true);
+                    setPilotInitMode('drift');
+                    setStage('pilot_academy');
+                  }}
+                >
+                  <Wind size={15} /> Escuela de Derrape (Freno de Mano)
+                </button>
+
+                <button
+                  type="button"
+                  className="anime-btn-ghost title-daily-btn"
+                  onClick={() => {
+                    workshopAudio.setEnabled(true);
+                    setPilotInitMode('daily');
+                    setStage('pilot_academy');
+                  }}
+                >
+                  <Flame size={15} /> {todayDone ? 'Reto Diario ✓' : 'Reto Touge Diario (+$)'}
+                </button>
+
+                <button
+                  type="button"
+                  className="anime-btn-ghost"
+                  onClick={() => setGarageOpen(true)}
+                >
+                  <Wrench size={15} /> Garaje Proyecto ({garageState.ownedCars.length}/{PROJECT_CARS.length})
+                </button>
+
+                <button
+                  type="button"
+                  className="anime-btn-ghost"
                   onClick={() => setAcademyModal({ open: true, moduleId: null, initialTab: 'mentor-classes' })}
                 >
-                  <GraduationCap size={15} /> Clases con el Mentor (10)
+                  <GraduationCap size={15} /> Clases con Kenji (10)
                 </button>
 
                 <button
@@ -639,7 +828,7 @@ export default function App() {
                   className="anime-btn-ghost"
                   onClick={() => setStage('free_parking')}
                 >
-                  <Car size={15} /> Estacionamiento + Ruta Fantasma
+                  <Car size={15} /> Estacionamiento + Fantasma
                 </button>
 
                 {attendedCount > 0 && (
@@ -824,6 +1013,7 @@ export default function App() {
           phase="reception"
           challengeId={currentCase.parkingChallengeId}
           vehicleId={currentCase.vehicleId}
+          vehicleName={currentCase.vehicleName}
           slotInfo={currentSlot}
           symptomFeel={{
             text: currentCase.parkingSymptomFeel,
@@ -883,6 +1073,7 @@ export default function App() {
           initialMode={currentCase.isNightTouge ? 'curves' : 'parking'}
           challengeId={currentCase.parkingChallengeId}
           vehicleId={currentCase.vehicleId}
+          vehicleName={currentCase.vehicleName}
           slotInfo={currentSlot}
           clientName={currentCase.clientName}
           mentorSprites={ANIME_MENTOR}
@@ -944,7 +1135,15 @@ export default function App() {
 
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <button type="button" className="anime-btn-accent" onClick={() => setMarketOpen(true)}>
-                <ShoppingBag size={15} /> Comprar Herramientas Pro
+                <ShoppingBag size={15} /> Herramientas Pro
+              </button>
+              <button
+                type="button"
+                className="anime-btn-ghost"
+                style={{ color: '#171920', borderColor: '#8d8574', background: '#e3dbc8' }}
+                onClick={() => setGarageOpen(true)}
+              >
+                <Flame size={15} /> Mejorar Auto Proyecto
               </button>
               <button
                 type="button"
@@ -1038,11 +1237,48 @@ export default function App() {
           curveStars={curveStars}
           onUpdateParkingStar={handleUpdateParkingStar}
           onUpdateCurveStar={handleUpdateCurveStar}
+          onOpenPilotAcademy={() => {
+            setPilotInitMode('licenses');
+            setStage('pilot_academy');
+          }}
           onBack={() => setStage('title')}
         />
       )}
 
-      {/* ==================== GLOBAL MODALS: TOOL MARKET & STUDY ACADEMY ==================== */}
+      {/* ==================== FULLSCREEN PILOT ACADEMY, DYNAMIC RACING LINE & DAILY TOUGE ==================== */}
+      {stage === 'pilot_academy' && (
+        <PilotAcademyStage
+          initialSubMode={pilotInitMode}
+          garageState={garageState}
+          tougeStars={tougeStars}
+          dailyCompletedDates={dailyCompletedDates}
+          mentorSprites={ANIME_MENTOR}
+          onEarnTrackReward={handleEarnTrackReward}
+          onUpdateTougeStar={handleUpdateTougeStar}
+          onMarkDailyCompleted={handleMarkDailyCompleted}
+          onOpenGarage={() => setGarageOpen(true)}
+          onBack={() => setStage('title')}
+        />
+      )}
+
+      {/* ==================== GLOBAL MODALS: TOOL MARKET, PROJECT GARAGE & STUDY ACADEMY ==================== */}
+      <ProjectGarageModal
+        isOpen={garageOpen}
+        onClose={() => setGarageOpen(false)}
+        cash={cash}
+        garageState={garageState}
+        mentorSprites={ANIME_MENTOR}
+        animeBays={ANIME_BAYS}
+        onBuyCar={handleBuyProjectCar}
+        onSelectActiveCar={handleSelectActiveCar}
+        onBuyOrEquipUpgrade={handleBuyOrEquipUpgrade}
+        onUpdateSetup={handleUpdateCarSetup}
+        onLaunchPilotTrack={() => {
+          setGarageOpen(false);
+          setPilotInitMode('licenses');
+          setStage('pilot_academy');
+        }}
+      />
       <ToolMarketModal
         isOpen={marketOpen}
         onClose={() => setMarketOpen(false)}

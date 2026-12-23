@@ -25,8 +25,8 @@ const IS_IOS =
 
 const STORAGE_KEY = 'par_motor_workshop_audio_v1';
 
-/** Headroom multiplier so 0..1 UI sliders feel natural while keeping BGM under tools/voices. */
-const MUSIC_HEADROOM = 0.44;
+/** Headroom multiplier so 0..1 UI sliders feel natural while keeping BGM energetic and clear. */
+const MUSIC_HEADROOM = 0.62;
 
 /**
  * Curated soundtrack for 'Radio Touge FM' & contextual scenes.
@@ -110,13 +110,17 @@ export const RADIO_TRACKS = [
 const SCENE_TRACK_MAP = {
   title: 'master_of_this_lane',
   menu: 'master_of_this_lane',
-  market: 'master_of_this_lane',
-  reception: 'master_of_this_lane',
+  market: 'breath_before_the_bell',
+  reception: 'harbor_streetlights',
   workshop: 'master_of_this_lane',
-  workbench: 'master_of_this_lane',
-  parking: 'ghost_in_the_machine',
-  roadtest: 'ghost_in_the_machine',
-  rush: 'ghost_in_the_machine',
+  workbench: 'asphalt_and_steel',
+  parking: 'asphalt_kingdom',
+  roadtest: 'before_the_clash',
+  touge_day: 'asphalt_and_steel',
+  touge_mountain: 'before_the_clash',
+  touge_night: 'ghost_in_the_machine',
+  drift: 'asphalt_standoff',
+  rush: 'before_the_clash',
   verdict: 'asphalt_standoff',
   verdict_tension: 'asphalt_standoff',
   academy: 'cold_canvas',
@@ -241,6 +245,11 @@ class WorkshopAudioEngine {
     this.playParkBeep = this.playParkBeep.bind(this);
     this.playClick = this.playClick.bind(this);
     this.playTransitionWhoosh = this.playTransitionWhoosh.bind(this);
+    this.playHandbrake = this.playHandbrake.bind(this);
+    this.playGearShift = this.playGearShift.bind(this);
+    this.playExhaustPop = this.playExhaustPop.bind(this);
+    this.playCollisionThud = this.playCollisionThud.bind(this);
+    this.ensureDrivingMusic = this.ensureDrivingMusic.bind(this);
 
     if (HAS_WINDOW) {
       this._configureAudioSession();
@@ -724,18 +733,21 @@ class WorkshopAudioEngine {
       el.addEventListener('play', () => this._emit());
       el.addEventListener('pause', () => this._emit());
 
-      if (this.ctx) {
+      if (IS_IOS && this.ctx) {
         try {
           const mediaSrc = this.ctx.createMediaElementSource(el);
           const gain = this.ctx.createGain();
-          gain.gain.value = 0;
+          gain.gain.value = this._targetMusicGain();
           mediaSrc.connect(gain);
           gain.connect(this.ctx.destination);
           this.musicGain = gain;
         } catch {
           this.musicGain = null;
-          el.volume = this._targetMusicGain();
+          el.volume = Math.min(1, this._targetMusicGain());
         }
+      } else {
+        this.musicGain = null;
+        el.volume = Math.min(1, this._targetMusicGain());
       }
       this.musicEl = el;
       this.musicLoadedTrackId = null;
@@ -831,7 +843,9 @@ class WorkshopAudioEngine {
       if (this.ctx && this.musicGain) {
         const now = this.ctx.currentTime;
         this.musicGain.gain.cancelScheduledValues(now);
-        this.musicGain.gain.setValueAtTime(0, now);
+        this.musicGain.gain.setValueAtTime(0.001, now);
+      } else {
+        el.volume = Math.min(1, this._targetMusicGain());
       }
     }
 
@@ -840,17 +854,38 @@ class WorkshopAudioEngine {
       return;
     }
 
+    this._wakeContext();
     this.musicToken++;
-    this._applyMusicGain(isSameLoaded && !el.paused ? 0.35 : fadeSec);
+    this._applyMusicGain(isSameLoaded && !el.paused ? 0.25 : fadeSec);
     el.play()
       .then(() => {
         this.musicUnlocked = true;
+        this._applyMusicGain(0.2);
         this._emit();
       })
       .catch(() => {
-        // Blocked until user gesture; _onUserGesture will automatically start playback
+        // Blocked until user gesture; _onUserGesture or ensureDrivingMusic will start playback
         this._emit();
       });
+  }
+
+  /**
+   * Ensures BGM is actively playing during driving/racing gestures without overriding a user-locked station.
+   */
+  ensureDrivingMusic(sceneKey = 'roadtest') {
+    if (!this.enabled) return;
+    this._initContext();
+    this._wakeContext();
+    if (sceneKey && (!this.currentScene || this.currentScene !== sceneKey)) {
+      this.setSceneMusic(sceneKey);
+    } else {
+      this.musicWanted = true;
+      if (!this.musicPaused && (!this.musicEl || this.musicEl.paused)) {
+        this._loadAndPlayCurrentTrack(0.35);
+      } else {
+        this._applyMusicGain(0.2);
+      }
+    }
   }
 
   /**
@@ -1161,6 +1196,52 @@ class WorkshopAudioEngine {
       vacNoiseBand.connect(vacNoiseGain);
       vacNoiseGain.connect(master);
 
+      // Sport induction growl formant (DOHC / sporty throttle throatiness)
+      const inductionFilter = ctx.createBiquadFilter();
+      inductionFilter.type = 'bandpass';
+      inductionFilter.frequency.value = 520;
+      inductionFilter.Q.value = 3.2;
+      const inductionGain = ctx.createGain();
+      inductionGain.gain.value = 0.14;
+      osc1.connect(inductionFilter);
+      osc3.connect(inductionFilter);
+      inductionFilter.connect(inductionGain);
+      inductionGain.connect(master);
+
+      // Resonant Tire Squeal Oscillator (authentic rubber slip / drift / handbrake screech)
+      const squealOsc = ctx.createOscillator();
+      squealOsc.type = 'sawtooth';
+      squealOsc.frequency.value = 1180;
+      const squealFilter = ctx.createBiquadFilter();
+      squealFilter.type = 'bandpass';
+      squealFilter.frequency.value = 1450;
+      squealFilter.Q.value = 6.5;
+      const squealGain = ctx.createGain();
+      squealGain.gain.value = 0;
+      squealOsc.connect(squealFilter);
+      squealFilter.connect(squealGain);
+      squealGain.connect(master);
+
+      // Off-road gravel / shoulder grass rumble filter
+      const gravelFilter = ctx.createBiquadFilter();
+      gravelFilter.type = 'bandpass';
+      gravelFilter.frequency.value = 240;
+      gravelFilter.Q.value = 1.6;
+      const gravelGain = ctx.createGain();
+      gravelGain.gain.value = 0;
+      noiseSrc.connect(gravelFilter);
+      gravelFilter.connect(gravelGain);
+      gravelGain.connect(master);
+
+      // Turbocharger compressor spool whistle
+      const turboOsc = ctx.createOscillator();
+      turboOsc.type = 'sine';
+      turboOsc.frequency.value = 2600;
+      const turboGain = ctx.createGain();
+      turboGain.gain.value = 0;
+      turboOsc.connect(turboGain);
+      turboGain.connect(master);
+
       osc1.start();
       osc2.start();
       osc3.start();
@@ -1168,6 +1249,8 @@ class WorkshopAudioEngine {
       elecOsc.start();
       whistleOsc.start();
       bearingOsc.start();
+      squealOsc.start();
+      turboOsc.start();
       noiseSrc.start();
 
       this.engineNodes = {
@@ -1195,6 +1278,15 @@ class WorkshopAudioEngine {
         tireGain,
         vacNoiseBand,
         vacNoiseGain,
+        inductionFilter,
+        inductionGain,
+        squealOsc,
+        squealFilter,
+        squealGain,
+        gravelFilter,
+        gravelGain,
+        turboOsc,
+        turboGain,
       };
       return true;
     } catch {
@@ -1222,12 +1314,18 @@ class WorkshopAudioEngine {
     ignitionState = 'RUN',
     faultEffect = 'normal',
     tireScrub = 0,
+    driftSlip = 0,
+    handbrake = false,
+    offRoad = false,
+    turboBoost = 0,
+    engineBrake = false,
     lateralLoad,
     revCut = false,
     electric = false,
   } = {}) {
     if (!this.enabled) return;
     if (!this._ensureEngineGraph() || !this.ctx || !this.engineNodes) return;
+    this._wakeContext();
 
     const n = this.engineNodes;
     const t = this.ctx.currentTime;
@@ -1307,10 +1405,11 @@ class WorkshopAudioEngine {
       this._emit();
     }
 
-    // 4. Normal / running 4-cylinder engine foundation
-    const masterLevel = revCut ? 0.06 : 0.14 + clampedThrottle * 0.11;
-    n.master.gain.setTargetAtTime(masterLevel, t, 0.04);
-    n.coreGain.gain.setTargetAtTime(0.84, t, 0.04);
+    // 4. Normal / running 4-cylinder engine foundation with induction roar & engine braking growl
+    const clampedDrift = Math.max(0, Math.min(1, Number(driftSlip) || 0));
+    const masterLevel = revCut ? 0.08 : 0.18 + clampedThrottle * 0.14 + (engineBrake ? 0.05 : 0);
+    n.master.gain.setTargetAtTime(masterLevel, t, 0.035);
+    n.coreGain.gain.setTargetAtTime(0.88, t, 0.035);
 
     if (electric) {
       const whine = 120 + (clampedRpm / 9000) * 620;
@@ -1321,19 +1420,46 @@ class WorkshopAudioEngine {
       n.osc3.frequency.setTargetAtTime(whine * 1.5, t, 0.04);
       n.g3.gain.setTargetAtTime(0.05, t, 0.04);
       n.coreFilter.frequency.setTargetAtTime(900 + clampedRpm * 0.12, t, 0.05);
+      n.inductionGain.gain.setTargetAtTime(0.0, t, 0.04);
     } else {
-      const firingHz = Math.max(20, clampedRpm / 30);
+      const firingHz = Math.max(22, clampedRpm / 30);
       n.osc1.type = 'sawtooth';
-      n.osc1.frequency.setTargetAtTime(firingHz, t, 0.035);
-      n.osc2.frequency.setTargetAtTime(firingHz * 0.5, t, 0.035);
+      n.osc1.frequency.setTargetAtTime(firingHz, t, 0.03);
+      n.osc2.frequency.setTargetAtTime(firingHz * 0.5, t, 0.03);
       n.osc3.type = 'sawtooth';
-      n.osc3.frequency.setTargetAtTime(firingHz * 2.0, t, 0.035);
-      n.g3.gain.setTargetAtTime(0.06 + clampedThrottle * 0.09, t, 0.04);
+      n.osc3.frequency.setTargetAtTime(firingHz * 2.0, t, 0.03);
+      n.g3.gain.setTargetAtTime(0.08 + clampedThrottle * 0.12 + (engineBrake ? 0.06 : 0), t, 0.035);
       n.coreFilter.frequency.setTargetAtTime(
-        225 + clampedThrottle * 680 + (clampedRpm / 6500) * 540,
+        260 + clampedThrottle * 820 + (clampedRpm / 6500) * 780 + (engineBrake ? 240 : 0),
         t,
-        0.05
+        0.045
       );
+      // Sport DOHC induction throatiness opening up with RPM and load
+      const indFreq = 380 + (clampedRpm / 7500) * 1450 + clampedThrottle * 320;
+      n.inductionFilter.frequency.setTargetAtTime(indFreq, t, 0.04);
+      n.inductionGain.gain.setTargetAtTime(
+        0.08 + clampedThrottle * 0.18 + (engineBrake ? 0.1 : 0),
+        t,
+        0.04
+      );
+    }
+
+    // Turbo spool whistle under boost
+    const boostAmt = Math.max(0, Math.min(1, Number(turboBoost) || 0));
+    if (boostAmt > 0.04 && clampedThrottle > 0.2) {
+      const spoolHz = 2300 + (clampedRpm / 7000) * 2400 + boostAmt * 500;
+      n.turboOsc.frequency.setTargetAtTime(spoolHz, t, 0.06);
+      n.turboGain.gain.setTargetAtTime(boostAmt * clampedThrottle * 0.045, t, 0.06);
+    } else {
+      n.turboGain.gain.setTargetAtTime(0, t, 0.05);
+    }
+
+    // Off-road shoulder / grass gravel chatter
+    if (offRoad) {
+      n.gravelFilter.frequency.setTargetAtTime(210 + (clampedRpm / 6000) * 160, t, 0.05);
+      n.gravelGain.gain.setTargetAtTime(0.24, t, 0.04);
+    } else {
+      n.gravelGain.gain.setTargetAtTime(0, t, 0.05);
     }
 
     // 5. Fault Effect Modulation Layers
@@ -1385,9 +1511,20 @@ class WorkshopAudioEngine {
       n.tireGain.gain.setTargetAtTime(clampedScrub * 0.06, t, 0.05);
     } else {
       n.bearingGain.gain.setTargetAtTime(0, t, 0.04);
-      // Progressive tire scrub / Touge understeer squeal
-      n.tireBand.frequency.setTargetAtTime(1280 + clampedScrub * 540, t, 0.04);
-      n.tireGain.gain.setTargetAtTime(clampedScrub * 0.25, t, 0.04);
+      // Progressive tire scrub + realistic Drift / Handbrake rubber screech!
+      const totalSlip = Math.min(1, Math.max(clampedScrub, clampedDrift, handbrake && clampedScrub > 0.08 ? 0.85 : 0));
+      n.tireBand.frequency.setTargetAtTime(980 + totalSlip * 680, t, 0.035);
+      n.tireGain.gain.setTargetAtTime(totalSlip * 0.32, t, 0.035);
+
+      const squealIntensity = Math.max(clampedDrift * 0.95, handbrake && totalSlip > 0.15 ? 0.85 : clampedScrub > 0.55 ? (clampedScrub - 0.5) * 1.1 : 0);
+      if (squealIntensity > 0.03 && !offRoad) {
+        const sqHz = (handbrake ? 1340 : 1120) + squealIntensity * 420 + Math.sin(t * 17) * 28;
+        n.squealOsc.frequency.setTargetAtTime(sqHz, t, 0.03);
+        n.squealFilter.frequency.setTargetAtTime(sqHz * 1.08, t, 0.03);
+        n.squealGain.gain.setTargetAtTime(Math.min(0.16, squealIntensity * 0.14), t, 0.03);
+      } else {
+        n.squealGain.gain.setTargetAtTime(0, t, 0.04);
+      }
     }
   }
 
@@ -1396,6 +1533,9 @@ class WorkshopAudioEngine {
       const t = this.ctx.currentTime;
       this.engineNodes.master.gain.setTargetAtTime(0, t, 0.04);
       this.engineNodes.tireGain.gain.setTargetAtTime(0, t, 0.04);
+      this.engineNodes.squealGain.gain.setTargetAtTime(0, t, 0.04);
+      this.engineNodes.gravelGain.gain.setTargetAtTime(0, t, 0.04);
+      this.engineNodes.turboGain.gain.setTargetAtTime(0, t, 0.04);
       this.engineNodes.whistleOscGain.gain.setTargetAtTime(0, t, 0.04);
       this.engineNodes.vacNoiseGain.gain.setTargetAtTime(0, t, 0.04);
       this.engineNodes.bearingGain.gain.setTargetAtTime(0, t, 0.04);
@@ -1996,6 +2136,119 @@ class WorkshopAudioEngine {
     });
     if (!played) {
       this._synthNoiseBurst(this.ctx.currentTime, 1200, 1.6, 0.18, 0.16);
+    }
+  }
+
+  /**
+   * Mechanical Handbrake Lever Pull ("KRRR-CLACK!") & Release click.
+   */
+  playHandbrake(engaged = true) {
+    if (!this.enabled || !this._initContext() || !this.ctx || !this.sfxBusIn) return;
+    this._wakeContext();
+    const t = this.ctx.currentTime;
+    try {
+      if (engaged) {
+        // Rapid 5-tooth steel ratchet pull + heavy cable lock thud
+        const teethMs = [0, 16, 31, 47, 65];
+        teethMs.forEach((ms, i) => {
+          const ct = t + ms / 1000;
+          this._synthClickPulse(ct, 1850 + i * 160, 620, 0.014, 0.18 + i * 0.02, 'square');
+        });
+        this._synthSubThump(t + 0.072, 160, 58, 0.08, 0.24);
+      } else {
+        // Thumb button release snap
+        this._synthClickPulse(t, 1240, 380, 0.02, 0.14, 'triangle');
+      }
+    } catch {
+      // Ignore synthesis edge case
+    }
+  }
+
+  /**
+   * Tactile Gear Shift SFX: linkage clack-thump + Turbo Blow-Off flutter on upshift or Rev-Match bark on downshift!
+   */
+  playGearShift({ dir = 1, rpm = 4500, hasTurbo = false } = {}) {
+    if (!this.enabled || !this._initContext() || !this.ctx || !this.sfxBusIn) return;
+    this._wakeContext();
+    const t = this.ctx.currentTime;
+    const out = this.sfxBusIn;
+    try {
+      // Mechanical gate H-pattern / sequential linkage clack + synchro thump
+      this._synthClickPulse(t, dir > 0 ? 1120 : 1340, 320, 0.022, 0.2, 'square');
+      this._synthSubThump(t + 0.018, 135, 48, 0.065, 0.22);
+
+      if (dir > 0 && hasTurbo && rpm > 4100 && this.noiseBuffer) {
+        // Turbo blow-off / diverter valve "PSSSHH-tu-tu!" flutter
+        [0, 0.065, 0.125].forEach((off, idx) => {
+          const bt = t + 0.02 + off;
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuffer;
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(3600 - idx * 450, bt);
+          bp.Q.value = 3.2;
+          const g = this.ctx.createGain();
+          const amp = (0.18 - idx * 0.045) * Math.min(1, rpm / 6000);
+          g.gain.setValueAtTime(amp, bt);
+          g.gain.exponentialRampToValueAtTime(0.001, bt + 0.075);
+          src.connect(bp);
+          bp.connect(g);
+          g.connect(out);
+          src.start(bt, Math.random() * 0.6, 0.08);
+        });
+      } else if (dir < 0 && rpm > 2600) {
+        // Crisp heel-and-toe rev-match throttle blip bark!
+        const blip = this.ctx.createOscillator();
+        const lp = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+        const targetHz = Math.min(240, Math.max(70, (rpm * 1.25) / 30));
+        blip.type = 'sawtooth';
+        blip.frequency.setValueAtTime(targetHz * 0.72, t + 0.015);
+        blip.frequency.exponentialRampToValueAtTime(targetHz, t + 0.065);
+        blip.frequency.exponentialRampToValueAtTime(targetHz * 0.85, t + 0.14);
+        lp.type = 'lowpass';
+        lp.frequency.value = 1150;
+        g.gain.setValueAtTime(0.001, t + 0.015);
+        g.gain.linearRampToValueAtTime(0.18, t + 0.05);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+        blip.connect(lp);
+        lp.connect(g);
+        g.connect(out);
+        blip.start(t + 0.015);
+        blip.stop(t + 0.16);
+      }
+    } catch {
+      // Ignore synthesis edge case
+    }
+  }
+
+  /**
+   * High-RPM lift-off exhaust overrun burble / pop.
+   */
+  playExhaustPop() {
+    if (!this.enabled || !this._initContext() || !this.ctx || !this.sfxBusIn) return;
+    const t = this.ctx.currentTime;
+    try {
+      this._synthSubThump(t, 175, 44, 0.085, 0.25);
+      this._synthNoiseBurst(t, 780, 2.2, 0.055, 0.18);
+    } catch {
+      // Ignore
+    }
+  }
+
+  /**
+   * Realistic bumper / curb / guardrail physical thud.
+   */
+  playCollisionThud(intensity = 0.7) {
+    if (!this.enabled || !this._initContext() || !this.ctx || !this.sfxBusIn) return;
+    const t = this.ctx.currentTime;
+    const lv = clamp01(intensity, 0.7);
+    try {
+      this._playSample('metal_heavy', { volume: 0.45 * lv, playbackRate: 1.05, maxDuration: 0.28 });
+      this._synthSubThump(t, 150, 38, 0.14, 0.34 * lv);
+      this._synthNoiseBurst(t, 1450, 1.8, 0.07, 0.22 * lv);
+    } catch {
+      // Ignore
     }
   }
 

@@ -32,6 +32,11 @@ import {
   sampleGhostFrame,
 } from '../../data/parkingChallenges';
 import { engineAudio } from '../../utils/engineAudio';
+import {
+  drawRealisticGhostCar,
+  drawRealisticParkedCar,
+  drawRealisticTopDownCar,
+} from '../../utils/carBodyRenderer';
 
 const CANVAS_W = 880;
 const CANVAS_H = 560;
@@ -1194,60 +1199,15 @@ function drawScene({
 }
 
 function drawSimGhostCar(ctx, frame, vehicle, routeMode, toX, toY, scale) {
-  const ack = computeAckermann(frame.steerDeg, vehicle);
-  const isEasy = routeMode === 'easy';
-  const strokeMain = isEasy ? 'rgba(112, 242, 180, 0.92)' : 'rgba(218, 234, 255, 0.92)';
-  ctx.save();
-  ctx.translate(toX(frame.rx), toY(frame.ry));
-  ctx.rotate(frame.theta);
-
-  const rearX = -vehicle.rearOverhang * scale;
-  const frontX = (vehicle.wheelbase + vehicle.frontOverhang) * scale;
-  const totalL = vehicle.length * scale;
-  const halfW = (vehicle.width / 2) * scale;
-  const wheelW = 0.23 * scale;
-  const wheelL = 0.64 * scale;
-  const halfTrack = (vehicle.track / 2) * scale;
-  const wbPx = vehicle.wheelbase * scale;
-
-  const drawWheel = (wx, wy, deg) => {
-    ctx.save();
-    ctx.translate(wx, wy);
-    ctx.rotate((deg * Math.PI) / 180);
-    ctx.fillStyle = 'rgba(215, 226, 240, 0.46)';
-    ctx.strokeStyle = strokeMain;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.roundRect(-wheelL / 2, -wheelW / 2, wheelL, wheelW, 3);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  };
-  drawWheel(0, -halfTrack, 0);
-  drawWheel(0, halfTrack, 0);
-  drawWheel(wbPx, -halfTrack, ack.leftDeg);
-  drawWheel(wbPx, halfTrack, ack.rightDeg);
-
-  ctx.fillStyle = isEasy ? 'rgba(165, 232, 206, 0.28)' : 'rgba(200, 214, 232, 0.30)';
-  ctx.strokeStyle = strokeMain;
-  ctx.lineWidth = 2;
-  ctx.setLineDash([7, 4]);
-  ctx.beginPath();
-  ctx.roundRect(rearX, -halfW, totalL, halfW * 2, 10);
-  ctx.fill();
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  if (frame.gear === 'R') {
-    ctx.fillStyle = 'rgba(255, 214, 92, 0.88)';
-    ctx.fillRect(rearX - 2, -halfW * 0.75, 4, halfW * 0.42);
-    ctx.fillRect(rearX - 2, halfW * 0.33, 4, halfW * 0.42);
-  } else {
-    ctx.fillStyle = 'rgba(195, 242, 255, 0.88)';
-    ctx.fillRect(frontX - 2, -halfW * 0.78, 4, halfW * 0.45);
-    ctx.fillRect(frontX - 2, halfW * 0.33, 4, halfW * 0.45);
-  }
-  ctx.restore();
+  drawRealisticGhostCar(ctx, {
+    frame,
+    vehicle,
+    routeMode,
+    hideBadge: true,
+    toX,
+    toY,
+    scale,
+  });
 }
 
 function drawRoadMarkings(ctx, challenge, toX, toY, scale) {
@@ -1483,53 +1443,17 @@ function drawIdealLineOverlay(ctx, idealTraj, toX, toY, scale, pass = 'all') {
 }
 
 function drawObstacle(ctx, obs, toX, toY, scale) {
+  if (obs.kind === 'car') {
+    drawRealisticParkedCar(ctx, obs, toX, toY, scale);
+    return;
+  }
   ctx.save();
   ctx.translate(toX(obs.cx), toY(obs.cy));
   ctx.rotate(obs.angle);
   const w = obs.w * scale;
   const h = obs.h * scale;
 
-  if (obs.kind === 'car') {
-    // Drop shadow
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-    ctx.beginPath();
-    ctx.roundRect(-w / 2 + 3, -h / 2 + 4, w, h, 9);
-    ctx.fill();
-
-    // Body
-    ctx.fillStyle = obs.color || '#4A5363';
-    ctx.strokeStyle = '#12151C';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(-w / 2, -h / 2, w, h, 9);
-    ctx.fill();
-    ctx.stroke();
-
-    // Cabin roof + windshield
-    ctx.fillStyle = '#202632';
-    ctx.beginPath();
-    ctx.roundRect(-w * 0.24, -h * 0.39, w * 0.48, h * 0.78, 5);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(130, 175, 210, 0.25)';
-    ctx.fillRect(w * 0.14, -h * 0.36, w * 0.11, h * 0.72);
-
-    // Subtle headlights / taillights
-    ctx.fillStyle = 'rgba(245, 232, 185, 0.5)';
-    ctx.fillRect(w / 2 - 4, -h * 0.38, 3, h * 0.2);
-    ctx.fillRect(w / 2 - 4, h * 0.18, 3, h * 0.2);
-    ctx.fillStyle = 'rgba(217, 56, 30, 0.65)';
-    ctx.fillRect(-w / 2 + 1, -h * 0.38, 3, h * 0.2);
-    ctx.fillRect(-w / 2 + 1, h * 0.18, 3, h * 0.2);
-    if (obs.id === 'ram1200') {
-      ctx.save();
-      ctx.rotate(-obs.angle);
-      ctx.fillStyle = 'rgba(245, 242, 235, 0.85)';
-      ctx.font = '700 9.5px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('RAM 1200', 0, 3);
-      ctx.restore();
-    }
-  } else if (obs.kind === 'pillar') {
+  if (obs.kind === 'pillar') {
     // Structural concrete column with hazard yellow/black stripes
     ctx.fillStyle = '#E0A33A';
     ctx.strokeStyle = '#141518';
@@ -1670,150 +1594,17 @@ function drawEngineeringICR(ctx, sim, vehicle, toX, toY, scale) {
 }
 
 function drawPlayerCar(ctx, sim, vehicle, braking, toX, toY, scale) {
-  const ack = computeAckermann(sim.steerDeg, vehicle);
-  const { cx, cy } = rearAxleToBodyCenter(sim.rx, sim.ry, sim.theta, vehicle);
-
-  ctx.save();
-  ctx.translate(toX(sim.rx), toY(sim.ry));
-  ctx.rotate(sim.theta);
-
-  const rearX = -vehicle.rearOverhang * scale;
-  const frontX = (vehicle.wheelbase + vehicle.frontOverhang) * scale;
-  const totalL = vehicle.length * scale;
-  const halfW = (vehicle.width / 2) * scale;
-  const wheelW = 0.23 * scale;
-  const wheelL = 0.64 * scale;
-  const halfTrack = (vehicle.track / 2) * scale;
-  const wbPx = vehicle.wheelbase * scale;
-
-  // Soft shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-  ctx.beginPath();
-  ctx.roundRect(rearX + 3, -halfW + 4, totalL, halfW * 2, 11);
-  ctx.fill();
-
-  // 4 tires (front wheels turn with EXACT Ackermann left/right angles!)
-  const drawWheel = (wx, wy, deg) => {
-    ctx.save();
-    ctx.translate(wx, wy);
-    ctx.rotate((deg * Math.PI) / 180);
-    ctx.fillStyle = '#111318';
-    ctx.strokeStyle = '#4B5364';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.roundRect(-wheelL / 2, -wheelW / 2, wheelL, wheelW, 3);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  };
-  drawWheel(0, -halfTrack, 0);
-  drawWheel(0, halfTrack, 0);
-  drawWheel(wbPx, -halfTrack, ack.leftDeg);
-  drawWheel(wbPx, halfTrack, ack.rightDeg);
-
-  // Side mirrors extending to real mirrorWidth (2.028 m on Mazda 3!)
-  const mirrorX = wbPx * 0.72;
-  const mirrorOut = ((vehicle.mirrorWidth - vehicle.width) / 2) * scale;
-  ctx.fillStyle = vehicle.bodyColor;
-  ctx.strokeStyle = '#12151C';
-  ctx.lineWidth = 1.3;
-  ctx.beginPath();
-  ctx.roundRect(mirrorX - 4, -halfW - mirrorOut, 9, mirrorOut + 2, 3);
-  ctx.roundRect(mirrorX - 4, halfW - 2, 9, mirrorOut + 2, 3);
-  ctx.fill();
-  ctx.stroke();
-
-  // Sculpted car body gradient (Soul Red Crystal for Mazda 3 Sedán!)
-  const grad = ctx.createLinearGradient(rearX, -halfW, frontX, halfW);
-  grad.addColorStop(0, vehicle.bodyDark);
-  grad.addColorStop(0.45, vehicle.bodyColor);
-  grad.addColorStop(0.8, vehicle.bodyHighlight);
-  grad.addColorStop(1, vehicle.bodyColor);
-
-  ctx.fillStyle = grad;
-  ctx.strokeStyle = '#FFFDF9';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.roundRect(rearX, -halfW, totalL, halfW * 2, 11);
-  ctx.fill();
-  ctx.stroke();
-
-  // Greenhouse / cabin proportions matching Sedan vs Hatchback vs Wagon
-  const cabinRear =
-    vehicle.bodyStyle === 'sedan'
-      ? rearX + totalL * 0.21
-      : vehicle.bodyStyle === 'hatchback'
-        ? rearX + totalL * 0.13
-        : rearX + totalL * 0.08;
-  const cabinFront = frontX - totalL * 0.28;
-  const cabinW = halfW * 0.76;
-
-  // Windshield + rear glass
-  ctx.fillStyle = '#1D2532';
-  ctx.beginPath();
-  ctx.roundRect(cabinRear, -cabinW, cabinFront - cabinRear, cabinW * 2, 6);
-  ctx.fill();
-
-  // Front windshield glass sheen
-  ctx.fillStyle = 'rgba(130, 198, 240, 0.34)';
-  ctx.beginPath();
-  ctx.roundRect(cabinFront - 22, -cabinW + 3, 18, (cabinW - 3) * 2, 3);
-  ctx.fill();
-
-  // Roof panel in body color
-  const roofRear = cabinRear + (vehicle.bodyStyle === 'wagon' ? 12 : 18);
-  const roofFront = cabinFront - 24;
-  if (roofFront > roofRear + 8) {
-    ctx.fillStyle = vehicle.bodyColor;
-    ctx.beginPath();
-    ctx.roundRect(roofRear, -cabinW + 5, roofFront - roofRear, (cabinW - 5) * 2, 4);
-    ctx.fill();
-  }
-
-  // Headlights (warm LED)
-  ctx.fillStyle = '#FFF4C7';
-  ctx.fillRect(frontX - 5, -halfW + 6, 4, 12);
-  ctx.fillRect(frontX - 5, halfW - 18, 4, 12);
-
-  // Subtle headlight beam cone when in 1st
-  if (sim.gear === '1') {
-    const beam = ctx.createLinearGradient(frontX, 0, frontX + 46, 0);
-    beam.addColorStop(0, 'rgba(255, 244, 199, 0.2)');
-    beam.addColorStop(1, 'rgba(255, 244, 199, 0)');
-    ctx.fillStyle = beam;
-    ctx.beginPath();
-    ctx.moveTo(frontX, -halfW + 8);
-    ctx.lineTo(frontX + 46, -halfW - 10);
-    ctx.lineTo(frontX + 46, halfW + 10);
-    ctx.lineTo(frontX, halfW - 8);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Taillights (bright crimson on brake) + White Reverse Lights on R!
-  ctx.fillStyle = braking ? '#FF2B1C' : '#9E1D15';
-  ctx.fillRect(rearX + 1, -halfW + 6, 4, 13);
-  ctx.fillRect(rearX + 1, halfW - 19, 4, 13);
-  if (sim.gear === 'R') {
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(rearX + 1, -halfW + 19, 4, 7);
-    ctx.fillRect(rearX + 1, halfW - 26, 4, 7);
-  }
-
-  // Rear axle pivot dot (pedagogical hallmark of PAR MOTOR!)
-  ctx.fillStyle = '#F2B824';
-  ctx.strokeStyle = '#141518';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.restore();
-
-  // Unused cx/cy reference kept for clarity
-  void cx;
-  void cy;
+  drawRealisticTopDownCar(ctx, {
+    sim,
+    vehicle,
+    braking,
+    toX,
+    toY,
+    scale,
+    showHeadlights: sim.gear === '1',
+    headlightRangeM: 2.2,
+    showPivotDot: true,
+  });
 }
 
 function drawCanvasHud(ctx, challenge, vehicle, minDist, sim, scale) {

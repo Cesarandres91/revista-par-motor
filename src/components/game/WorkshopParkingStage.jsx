@@ -41,6 +41,11 @@ import {
   sampleGhostFrame,
 } from '../../data/parkingChallenges';
 import { CORNERING_TRACKS, evaluateTrackPosition } from '../../data/corneringTracks';
+import {
+  drawRealisticGhostCar,
+  drawRealisticParkedCar,
+  drawRealisticTopDownCar,
+} from '../../utils/carBodyRenderer';
 import { workshopAudio } from '../../utils/workshopAudio';
 
 const PERSONAL_GHOSTS_KEY = 'par_motor_personal_ghosts_v1';
@@ -67,6 +72,7 @@ export default function WorkshopParkingStage({
   initialMode = 'parking', // 'parking' | 'curves'
   challengeId = 'paralelo',
   vehicleId: initialVehicleId = 'mazda3-sedan',
+  vehicleName = '',
   slotInfo = null,
   symptomFeel = null, // { text, mod: 'idleJitter' | 'softBrake' | 'slowStart' | 'bearingHum' }
   clientName = '',
@@ -79,6 +85,7 @@ export default function WorkshopParkingStage({
   curveStars = {},
   onUpdateParkingStar,
   onUpdateCurveStar,
+  onOpenPilotAcademy,
   onComplete,
   onBack,
 }) {
@@ -144,7 +151,13 @@ export default function WorkshopParkingStage({
 
   const [gearUI, setGearUI] = useState('R');
   const [steerDegUI, setSteerDegUI] = useState(0);
-  const [pedalVisual, setPedalVisual] = useState({ gas: false, brake: false, left: false, right: false });
+  const [pedalVisual, setPedalVisual] = useState({
+    gas: false,
+    brake: false,
+    ebrake: false,
+    left: false,
+    right: false,
+  });
   const [symptomLogged, setSymptomLogged] = useState(false);
 
   const activeChallenge = useMemo(() => {
@@ -190,6 +203,7 @@ export default function WorkshopParkingStage({
   const activeHoldPointersRef = useRef({
     gasBtn: new Set(),
     brakeBtn: new Set(),
+    ebrakeBtn: new Set(),
     steerLeftBtn: new Set(),
     steerRightBtn: new Set(),
   });
@@ -301,8 +315,10 @@ export default function WorkshopParkingStage({
     leftKey: false,
     rightKey: false,
     brakeKey: false,
+    ebrakeKey: false,
     gasBtn: false,
     brakeBtn: false,
+    ebrakeBtn: false,
     steerLeftBtn: false,
     steerRightBtn: false,
   });
@@ -453,6 +469,7 @@ export default function WorkshopParkingStage({
 
   const setGear = useCallback((nextGear) => {
     const s = simRef.current;
+    workshopAudio.ensureDrivingMusic('parking');
     if (s.gear !== nextGear) {
       if ((s.gear === '1' && nextGear === 'R') || (s.gear === 'R' && nextGear === '1')) {
         s.shifts += 1;
@@ -462,7 +479,7 @@ export default function WorkshopParkingStage({
       }
       s.gear = nextGear;
       setGearUI(nextGear);
-      workshopAudio.playToolSfx('ratchet');
+      workshopAudio.playGearShift({ dir: nextGear === '1' ? 1 : -1, rpm: 1200 });
     }
   }, []);
 
@@ -480,14 +497,24 @@ export default function WorkshopParkingStage({
     const onKeyDown = (e) => {
       if (e.target?.tagName === 'SELECT' || e.target?.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
-      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'w', 'a', 's', 'd'].includes(k)) {
+      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'w', 'a', 's', 'd', 'b', 'p'].includes(k)) {
         e.preventDefault();
+        workshopAudio.ensureDrivingMusic('parking');
       }
       if (k === 'arrowup' || k === 'w') inputRef.current.fwdKey = true;
       if (k === 'arrowdown' || k === 's') inputRef.current.revKey = true;
       if (k === 'arrowleft' || k === 'a') inputRef.current.leftKey = true;
       if (k === 'arrowright' || k === 'd') inputRef.current.rightKey = true;
       if (k === ' ') inputRef.current.brakeKey = true;
+      if (k === 'b' || k === 'p' || k === 'h') {
+        if (!inputRef.current.ebrakeKey) workshopAudio.playHandbrake(true);
+        inputRef.current.ebrakeKey = true;
+        setPedalVisual((prev) => ({ ...prev, ebrake: true }));
+      }
+      if (k === 'n' && !e.repeat) {
+        if (!workshopAudio.isEnabled()) workshopAudio.setEnabled(true);
+        workshopAudio.nextTrack();
+      }
       if (k === 'r') setGear('R');
       if (k === '1') setGear('1');
       if (k === 'c') setSteerImmediate(0);
@@ -500,6 +527,11 @@ export default function WorkshopParkingStage({
       if (k === 'arrowleft' || k === 'a') inputRef.current.leftKey = false;
       if (k === 'arrowright' || k === 'd') inputRef.current.rightKey = false;
       if (k === ' ') inputRef.current.brakeKey = false;
+      if (k === 'b' || k === 'p' || k === 'h') {
+        if (inputRef.current.ebrakeKey) workshopAudio.playHandbrake(false);
+        inputRef.current.ebrakeKey = false;
+        setPedalVisual((prev) => ({ ...prev, ebrake: Boolean(inputRef.current.ebrakeBtn) }));
+      }
     };
     const onBlur = () => {
       inputRef.current = {
@@ -508,8 +540,10 @@ export default function WorkshopParkingStage({
         leftKey: false,
         rightKey: false,
         brakeKey: false,
+        ebrakeKey: false,
         gasBtn: false,
         brakeBtn: false,
+        ebrakeBtn: false,
         steerLeftBtn: false,
         steerRightBtn: false,
       };
@@ -532,8 +566,8 @@ export default function WorkshopParkingStage({
     });
     wheelDragRef.current = { active: false, pointerId: null, lastAngle: 0, cx: 0, cy: 0 };
     setPedalVisual((prev) =>
-      prev.gas || prev.brake || prev.left || prev.right
-        ? { gas: false, brake: false, left: false, right: false }
+      prev.gas || prev.brake || prev.ebrake || prev.left || prev.right
+        ? { gas: false, brake: false, ebrake: false, left: false, right: false }
         : prev,
     );
   }, []);
@@ -543,6 +577,7 @@ export default function WorkshopParkingStage({
     const visualMap = {
       gasBtn: 'gas',
       brakeBtn: 'brake',
+      ebrakeBtn: 'ebrake',
       steerLeftBtn: 'left',
       steerRightBtn: 'right',
     };
@@ -781,12 +816,24 @@ export default function WorkshopParkingStage({
       const maxFwd = isParking ? 3.8 : 19.5;
       const maxRev = isParking ? 2.5 : 4.2;
       const jitterWave = activeMod === 'idleJitter' ? 1 + 0.24 * Math.sin(now / 115) : 1;
-      const accel = (isParking ? 2.7 : 4.1) * jitterWave;
-      const brakeDecel =
-        activeMod === 'softBrake' ? (isParking ? 3.8 : 5.8) : isParking ? 6.6 : 9.2;
-      const rollingDrag = isParking ? 1.75 : s.offRoad ? 3.4 : 1.15;
+      // Smooth progressive low-speed acceleration & dedicated handbrake lock!
+      const ebrakeActive = inp.ebrakeKey || inp.ebrakeBtn;
+      const creepScale = isParking && Math.abs(s.v) < 0.75 ? 0.72 : 1.0;
+      const accel = (isParking ? 2.45 * creepScale : 4.2) * jitterWave;
+      const brakeDecel = ebrakeActive
+        ? isParking
+          ? 9.4
+          : 11.2
+        : activeMod === 'softBrake'
+          ? isParking
+            ? 3.8
+            : 5.8
+          : isParking
+            ? 6.8
+            : 9.2;
+      const rollingDrag = isParking ? 1.85 : s.offRoad ? 3.4 : 1.15;
 
-      let braking = inp.brakeKey || inp.brakeBtn;
+      let braking = inp.brakeKey || inp.brakeBtn || ebrakeActive;
       let throttleNorm = 0;
       let ax = 0;
 
@@ -932,6 +979,7 @@ export default function WorkshopParkingStage({
                   x: hitCorner?.x ?? s.rx,
                   y: hitCorner?.y ?? s.ry,
                 };
+                workshopAudio.playCollisionThud(0.65);
                 workshopAudio.playParkBeep(true);
               }
               break;
@@ -1223,10 +1271,12 @@ export default function WorkshopParkingStage({
           : 1200 + (Math.abs(s.v) / 19.5) * 4400 + throttleNorm * 650;
         workshopAudio.updateEngine({
           rpm,
-          throttle: throttleNorm * 0.55,
+          throttle: throttleNorm * 0.65,
           ignitionState: s.crankDelay > 0 ? 'CRANK' : 'RUN',
           faultEffect,
           tireScrub,
+          handbrake: (inp.ebrakeKey || inp.ebrakeBtn) && Math.abs(s.v) > 1.2,
+          offRoad: Boolean(s.offRoad) && Math.abs(s.v) > 1.0,
           lateralLoad: Math.abs(s.steerDeg) / activeVehicle.maxSteerDeg,
         });
       }
@@ -1322,6 +1372,7 @@ export default function WorkshopParkingStage({
         showGuides,
         showIdealLine,
         hasAckermannPerk,
+        vehicleNameHint: isPractice ? '' : vehicleName,
         skidMarks: skidMarksRef.current,
         now,
       });
@@ -1452,7 +1503,7 @@ export default function WorkshopParkingStage({
             </span>
             <strong className="ws-slot-title">
               {clientName ? `${clientName} · ` : ''}
-              {activeVehicle.shortName}
+              {!isPractice && vehicleName ? vehicleName.split('(')[0].trim() : activeVehicle.shortName}
             </strong>
           </div>
 
@@ -1468,9 +1519,9 @@ export default function WorkshopParkingStage({
               <button
                 type="button"
                 className={mode === 'curves' ? 'active' : ''}
-                onClick={() => setMode('curves')}
+                onClick={() => (onOpenPilotAcademy ? onOpenPilotAcademy() : setMode('curves'))}
               >
-                <Flag size={13} /> Touge
+                <Flag size={13} /> {onOpenPilotAcademy ? 'Academia Piloto (8)' : 'Touge'}
               </button>
             </div>
           )}
@@ -2101,16 +2152,13 @@ export default function WorkshopParkingStage({
               <strong>WASD / Flechas</strong> Conducir
             </span>
             <span>
-              <strong>Espacio</strong> Freno
+              <strong>Espacio</strong> Freno · <strong>B/P</strong> Mano
             </span>
             <span>
               <strong>1 / R</strong> Marcha
             </span>
             <span>
-              <strong>C</strong> Recto 0°
-            </span>
-            <span>
-              <strong>X</strong> Reiniciar
+              <strong>N</strong> Música · <strong>X</strong> Reiniciar
             </span>
           </div>
 
@@ -2143,6 +2191,37 @@ export default function WorkshopParkingStage({
                 R
               </button>
             </div>
+
+            <button
+              type="button"
+              className={`game-pedal ebrake-pedal ${pedalVisual.ebrake ? 'pressed' : ''}`}
+              onContextMenu={(e) => e.preventDefault()}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                workshopAudio.ensureDrivingMusic('parking');
+                workshopAudio.playHandbrake(true);
+                activeHoldPointersRef.current.ebrakeBtn.add(e.pointerId);
+                inputRef.current.ebrakeBtn = true;
+                setPedalVisual((prev) => ({ ...prev, ebrake: true }));
+                try {
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                } catch {
+                  // ignore
+                }
+              }}
+              onPointerUp={(e) => {
+                workshopAudio.playHandbrake(false);
+                releaseHoldPointer(e.pointerId, 'ebrakeBtn');
+              }}
+              onPointerCancel={(e) => releaseHoldPointer(e.pointerId, 'ebrakeBtn')}
+              onLostPointerCapture={(e) => releaseHoldPointer(e.pointerId, 'ebrakeBtn')}
+              aria-label="Freno de mano"
+              title="Freno de Mano (Tecla B o P)"
+            >
+              <span className="ebrake-grip" aria-hidden="true" />
+              <strong>MANO</strong>
+              <small>(P)</small>
+            </button>
 
             <button
               type="button"
@@ -2196,6 +2275,7 @@ function renderStageCanvas({
   showGuides,
   showIdealLine,
   hasAckermannPerk,
+  vehicleNameHint = '',
   skidMarks,
   now,
 }) {
@@ -2339,7 +2419,7 @@ function renderStageCanvas({
       });
     }
 
-    drawAnimeCar(ctx, sim, vehicle, braking, toX, toY, scale);
+    drawAnimeCar(ctx, sim, vehicle, braking, toX, toY, scale, vehicleNameHint, showGuides);
 
     if (showIdealLine && idealTraj) {
       drawIdealParkingPath(
@@ -2470,7 +2550,7 @@ function renderStageCanvas({
       }
     }
 
-    drawAnimeCar(ctx, sim, vehicle, braking, toX, toY, scale);
+    drawAnimeCar(ctx, sim, vehicle, braking, toX, toY, scale, vehicleNameHint, false);
   }
 
   ctx.restore();
@@ -2761,37 +2841,16 @@ function drawIdealParkingPath(
 }
 
 function drawParkingObstacle(ctx, obs, toX, toY, scale) {
+  if (obs.kind === 'car') {
+    drawRealisticParkedCar(ctx, obs, toX, toY, scale);
+    return;
+  }
   ctx.save();
   ctx.translate(toX(obs.cx), toY(obs.cy));
   ctx.rotate(obs.angle);
   const w = obs.w * scale;
   const h = obs.h * scale;
-  if (obs.kind === 'car') {
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.beginPath();
-    ctx.roundRect(-w / 2 + 3, -h / 2 + 4, w, h, 8);
-    ctx.fill();
-    ctx.fillStyle = obs.color || '#4A5363';
-    ctx.strokeStyle = '#090B10';
-    ctx.lineWidth = 2.4; // Crisp anime ink outline
-    ctx.beginPath();
-    ctx.roundRect(-w / 2, -h / 2, w, h, 8);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#181E29';
-    ctx.beginPath();
-    ctx.roundRect(-w * 0.24, -h * 0.38, w * 0.48, h * 0.76, 5);
-    ctx.fill();
-    if (obs.id === 'ram1200') {
-      ctx.save();
-      ctx.rotate(-obs.angle);
-      ctx.fillStyle = 'rgba(245, 242, 235, 0.88)';
-      ctx.font = '700 9.5px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('RAM 1200', 0, 3);
-      ctx.restore();
-    }
-  } else if (obs.kind === 'pillar') {
+  if (obs.kind === 'pillar') {
     ctx.fillStyle = '#F2B824';
     ctx.strokeStyle = '#090B10';
     ctx.lineWidth = 2.4;
@@ -2877,301 +2936,31 @@ function drawGuides(ctx, sim, vehicle, toX, toY, minDist, hasAckermannPerk, scal
 }
 
 function drawGhostCar(ctx, frame, vehicle, routeMode, toX, toY, scale, opts = {}) {
-  const { alphaMul = 1, hideBadge = false, isFollowTarget = false, now = 0 } = opts;
-  const ack = computeAckermann(frame.steerDeg, vehicle);
-  const isEasy = routeMode === 'easy';
-  const isPersonal = routeMode === 'personal';
-  const gx = toX(frame.rx);
-  const gy = toY(frame.ry);
-
-  ctx.save();
-  if (alphaMul < 1) ctx.globalAlpha = Math.max(0.05, alphaMul * 2.2);
-  ctx.translate(gx, gy);
-  ctx.rotate(frame.theta);
-
-  const rearX = -vehicle.rearOverhang * scale;
-  const frontX = (vehicle.wheelbase + vehicle.frontOverhang) * scale;
-  const totalL = vehicle.length * scale;
-  const halfW = (vehicle.width / 2) * scale;
-  const wheelW = 0.23 * scale;
-  const wheelL = 0.64 * scale;
-  const halfTrack = (vehicle.track / 2) * scale;
-  const wbPx = vehicle.wheelbase * scale;
-
-  // Pulsing holographic target ring in "¡Sígueme!" step-by-step mode!
-  if (isFollowTarget) {
-    const pulse = 0.5 + 0.5 * Math.sin(now / 210);
-    ctx.save();
-    ctx.strokeStyle = isEasy ? '#6BF0B4' : '#6BE0FF';
-    ctx.globalAlpha = 0.35 + 0.45 * pulse;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.roundRect(rearX - 6 - pulse * 4, -halfW - 6 - pulse * 4, totalL + 12 + pulse * 8, halfW * 2 + 12 + pulse * 8, 14);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Soft ghostly aura
-  if (alphaMul >= 1) {
-    ctx.shadowColor = isPersonal
-      ? 'rgba(255, 209, 84, 0.6)'
-      : isEasy
-        ? 'rgba(76, 217, 139, 0.6)'
-        : 'rgba(186, 216, 255, 0.62)';
-    ctx.shadowBlur = 13;
-  }
-
-  const strokeMain = isPersonal
-    ? 'rgba(255, 216, 102, 0.94)'
-    : isEasy
-      ? 'rgba(112, 242, 180, 0.94)'
-      : 'rgba(218, 234, 255, 0.94)';
-
-  // Translucent ghost wheels showing exact Ackermann steering angle!
-  const drawGhostWheel = (wx, wy, deg) => {
-    ctx.save();
-    ctx.translate(wx, wy);
-    ctx.rotate((deg * Math.PI) / 180);
-    ctx.fillStyle = 'rgba(215, 226, 240, 0.48)';
-    ctx.strokeStyle = strokeMain;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(-wheelL / 2, -wheelW / 2, wheelL, wheelW, 3);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  };
-  drawGhostWheel(0, -halfTrack, 0);
-  drawGhostWheel(0, halfTrack, 0);
-  drawGhostWheel(wbPx, -halfTrack, ack.leftDeg);
-  drawGhostWheel(wbPx, halfTrack, ack.rightDeg);
-
-  // Translucent silver-gray / mint / gold ghost body (Forza Spirit style!)
-  ctx.fillStyle = isPersonal
-    ? 'rgba(245, 206, 98, 0.28)'
-    : isEasy
-      ? 'rgba(165, 232, 206, 0.30)'
-      : 'rgba(200, 214, 232, 0.32)';
-  ctx.strokeStyle = strokeMain;
-  ctx.lineWidth = 2.2;
-  ctx.setLineDash([7, 4]);
-  ctx.beginPath();
-  ctx.roundRect(rearX, -halfW, totalL, halfW * 2, 10);
-  ctx.fill();
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.shadowBlur = 0;
-
-  // Translucent cabin / windshield
-  ctx.fillStyle = 'rgba(235, 244, 255, 0.22)';
-  ctx.beginPath();
-  ctx.roundRect(rearX + totalL * 0.24, -halfW * 0.72, totalL * 0.44, halfW * 1.44, 5);
-  ctx.fill();
-
-  // Direction chevron (front headlight glow or reverse amber glow)
-  if (frame.gear === 'R') {
-    ctx.fillStyle = 'rgba(255, 214, 92, 0.9)';
-    ctx.fillRect(rearX - 2, -halfW * 0.75, 4, halfW * 0.42);
-    ctx.fillRect(rearX - 2, halfW * 0.33, 4, halfW * 0.42);
-  } else {
-    ctx.fillStyle = 'rgba(195, 242, 255, 0.9)';
-    ctx.fillRect(frontX - 2, -halfW * 0.78, 4, halfW * 0.45);
-    ctx.fillRect(frontX - 2, halfW * 0.33, 4, halfW * 0.45);
-  }
-
-  // Rear axle pivot reference dot
-  ctx.fillStyle = isPersonal ? '#FFD154' : isEasy ? '#6BF0B4' : '#D8E9FF';
-  ctx.beginPath();
-  ctx.arc(0, 0, Math.max(2.5, scale * 0.08), 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
-  // Floating Mini Steering-Wheel & Gear HUD Pill anchored above Ghost Car (unrotated for readability!)
-  if (!hideBadge && scale >= 13) {
-    const bodyCenter = rearAxleToBodyCenter(frame.rx, frame.ry, frame.theta, vehicle);
-    const bx = toX(bodyCenter.cx);
-    const by = toY(bodyCenter.cy) - halfW - 18;
-    const degRound = Math.round(frame.steerDeg || 0);
-    const labelTxt = isFollowTarget
-      ? `META P${(frame.stepIdx ?? 0) + 1} · ${frame.gear === 'R' ? 'R' : '1ª'}`
-      : frame.isPause
-        ? `FRENA · ${degRound > 0 ? `+${degRound}°` : `${degRound}°`}`
-        : `${frame.gear === 'R' ? 'R' : '1ª'} · ${degRound === 0 ? '0°' : degRound > 0 ? `+${degRound}°` : `${degRound}°`}`;
-
-    ctx.save();
-    ctx.font = '800 9px "JetBrains Mono", monospace';
-    const textW = ctx.measureText(labelTxt).width;
-    const pillW = textW + 28;
-    const pillH = 19;
-    const px = bx - pillW / 2;
-    const py = Math.max(6, by - pillH / 2);
-
-    ctx.fillStyle = 'rgba(10, 15, 24, 0.9)';
-    ctx.strokeStyle = frame.isPause ? '#FFD154' : strokeMain;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.roundRect(px, py, pillW, pillH, 999);
-    ctx.fill();
-    ctx.stroke();
-
-    // Miniature rotating steering wheel icon inside the badge!
-    const wx = px + 11;
-    const wy = py + pillH / 2;
-    const wheelRot = ((frame.steerDeg || 0) * (vehicle.steerRatio || 13.5) * Math.PI) / 180;
-    ctx.save();
-    ctx.translate(wx, wy);
-    ctx.rotate(wheelRot);
-    ctx.strokeStyle = frame.gear === 'R' ? '#FFD154' : '#7EE3FF';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
-    ctx.moveTo(-5.2, 0);
-    ctx.lineTo(5.2, 0);
-    ctx.moveTo(0, 0);
-    ctx.lineTo(0, 5.2);
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.fillStyle = frame.isPause ? '#FFE082' : '#F3F7FF';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(labelTxt, px + 21, wy + 0.5);
-    ctx.restore();
-  }
+  drawRealisticGhostCar(ctx, {
+    frame,
+    vehicle,
+    routeMode,
+    isFollowTarget: opts.isFollowTarget,
+    alphaMul: opts.alphaMul,
+    hideBadge: opts.hideBadge,
+    toX,
+    toY,
+    scale,
+    now: opts.now,
+  });
 }
 
-function drawAnimeCar(ctx, sim, vehicle, braking, toX, toY, scale) {
-  const ack = computeAckermann(sim.steerDeg, vehicle);
-  ctx.save();
-  ctx.translate(toX(sim.rx), toY(sim.ry));
-  ctx.rotate(sim.theta);
-
-  const rearX = -vehicle.rearOverhang * scale;
-  const frontX = (vehicle.wheelbase + vehicle.frontOverhang) * scale;
-  const totalL = vehicle.length * scale;
-  const halfW = (vehicle.width / 2) * scale;
-  const wheelW = 0.23 * scale;
-  const wheelL = 0.64 * scale;
-  const halfTrack = (vehicle.track / 2) * scale;
-  const wbPx = vehicle.wheelbase * scale;
-
-  // Initial D warm headlight cones on night asphalt!
-  const beamGrad = ctx.createLinearGradient(frontX, 0, frontX + scale * 3.1, 0);
-  beamGrad.addColorStop(0, 'rgba(255, 244, 190, 0.26)');
-  beamGrad.addColorStop(1, 'rgba(255, 244, 190, 0)');
-  ctx.fillStyle = beamGrad;
-  ctx.beginPath();
-  ctx.moveTo(frontX, -halfW * 0.85);
-  ctx.lineTo(frontX + scale * 3.1, -halfW * 1.65);
-  ctx.lineTo(frontX + scale * 3.1, halfW * 1.65);
-  ctx.lineTo(frontX, halfW * 0.85);
-  ctx.closePath();
-  ctx.fill();
-
-  // Drop shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.52)';
-  ctx.beginPath();
-  ctx.roundRect(rearX + 3, -halfW + 4, totalL, halfW * 2, vehicle.id === 'volvo-245' ? 4 : 10);
-  ctx.fill();
-
-  const drawWheel = (wx, wy, deg) => {
-    ctx.save();
-    ctx.translate(wx, wy);
-    ctx.rotate((deg * Math.PI) / 180);
-    ctx.fillStyle = '#0D0F14';
-    ctx.strokeStyle = '#636E85';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(-wheelL / 2, -wheelW / 2, wheelL, wheelW, 3);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  };
-  drawWheel(0, -halfTrack, 0);
-  drawWheel(0, halfTrack, 0);
-  drawWheel(wbPx, -halfTrack, ack.leftDeg);
-  drawWheel(wbPx, halfTrack, ack.rightDeg);
-
-  // Mirrors
-  const mirrorX = wbPx * 0.72;
-  const mirrorOut = ((vehicle.mirrorWidth - vehicle.width) / 2) * scale;
-  ctx.fillStyle = vehicle.bodyColor;
-  ctx.strokeStyle = '#090B10';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.roundRect(mirrorX - 3, -halfW - mirrorOut, 7, mirrorOut + 2, 2);
-  ctx.roundRect(mirrorX - 3, halfW - 2, 7, mirrorOut + 2, 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Cel-shaded anime body with bold ink border
-  const cornerRadius = vehicle.id === 'volvo-245' ? 4 : 10;
-  const grad = ctx.createLinearGradient(rearX, -halfW, frontX, halfW);
-  grad.addColorStop(0, vehicle.bodyDark);
-  grad.addColorStop(0.48, vehicle.bodyColor);
-  grad.addColorStop(0.8, vehicle.bodyHighlight);
-  grad.addColorStop(1, vehicle.bodyColor);
-  ctx.fillStyle = grad;
-  ctx.strokeStyle = '#090B10';
-  ctx.lineWidth = 2.6;
-  ctx.beginPath();
-  ctx.roundRect(rearX, -halfW, totalL, halfW * 2, cornerRadius);
-  ctx.fill();
-  ctx.stroke();
-
-  // Anime white cel-highlight line along top edge
-  ctx.strokeStyle = 'rgba(255,255,255,0.42)';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(rearX + 8, -halfW + 2.5);
-  ctx.lineTo(frontX - 8, -halfW + 2.5);
-  ctx.stroke();
-
-  // Cabin glass
-  const cabinRear =
-    vehicle.bodyStyle === 'wagon'
-      ? rearX + totalL * 0.06
-      : vehicle.bodyStyle === 'sedan'
-        ? rearX + totalL * 0.21
-        : rearX + totalL * 0.12;
-  const cabinFront = frontX - totalL * 0.28;
-  const cabinW = halfW * 0.76;
-  ctx.fillStyle = '#151C28';
-  ctx.strokeStyle = '#090B10';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.roundRect(cabinRear, -cabinW, cabinFront - cabinRear, cabinW * 2, 4);
-  ctx.fill();
-  ctx.stroke();
-
-  // Windshield cel reflection slash
-  ctx.fillStyle = 'rgba(135, 210, 255, 0.38)';
-  ctx.beginPath();
-  ctx.roundRect(cabinFront - totalL * 0.12, -cabinW + 2, totalL * 0.1, (cabinW - 2) * 2, 3);
-  ctx.fill();
-
-  // Headlights, brake lights & reverse lights
-  ctx.fillStyle = '#FFF6C4';
-  ctx.fillRect(frontX - 4, -halfW + 4, 3.8, Math.max(5, halfW * 0.34));
-  ctx.fillRect(frontX - 4, halfW - Math.max(9, halfW * 0.34 + 4), 3.8, Math.max(5, halfW * 0.34));
-
-  ctx.fillStyle = braking ? '#FF2B1C' : '#A61F17';
-  ctx.fillRect(rearX + 1, -halfW + 4, 3.8, Math.max(6, halfW * 0.36));
-  ctx.fillRect(rearX + 1, halfW - Math.max(10, halfW * 0.36 + 4), 3.8, Math.max(6, halfW * 0.36));
-  if (sim.gear === 'R') {
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(rearX + 1, -halfW + halfW * 0.44, 3.8, Math.max(4, halfW * 0.2));
-    ctx.fillRect(rearX + 1, halfW - halfW * 0.64, 3.8, Math.max(4, halfW * 0.2));
-  }
-
-  // Rear axle yellow pivot dot
-  ctx.fillStyle = '#F2B824';
-  ctx.strokeStyle = '#090B10';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.arc(0, 0, Math.max(3.2, scale * 0.11), 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.restore();
+function drawAnimeCar(ctx, sim, vehicle, braking, toX, toY, scale, vehicleNameHint = '', showPivotDot = true) {
+  drawRealisticTopDownCar(ctx, {
+    sim,
+    vehicle,
+    vehicleNameHint,
+    braking,
+    toX,
+    toY,
+    scale,
+    showHeadlights: true,
+    headlightRangeM: 3.1,
+    showPivotDot,
+  });
 }
