@@ -4,19 +4,21 @@ func _init() -> void:
 	call_deferred("_capture")
 
 func _capture() -> void:
-	var out_dir := "C:/Users/cesar/.gemini/antigravity/brain/e5621e30-e1da-435a-81a0-861e5b15fd55/scratch/v2_shots"
+	var out_dir := "C:/Users/cesar/.gemini/antigravity/brain/e5621e30-e1da-435a-81a0-861e5b15fd55/scratch/v3_shots"
 	DirAccess.make_dir_recursive_absolute(out_dir)
 
+	var sm = root.get_node("SaveManager")
 	var scn = root.get_node("SceneManager")
+
+	# Temporarily turn on touch controls so we visually inspect the Rotary Mobile Steering Wheel & Shifter too!
+	sm.data["settings"]["touch_mode"] = "on"
+	sm.data["settings"]["steer_ui_mode"] = "wheel"
+
 	var shots := [
-		["01_title_ps4.png", "res://scenes/TitleScreen.tscn", {}],
-		["02_hub_papers_please.png", "res://scenes/WorkshopHub.tscn", {"case_id": "case-01-condensacion-volvo"}],
-		["03_workbench_tactile.png", "res://scenes/DiagnosticWorkbench.tscn", {"case_id": "case-11-iac-map-corsa"}],
-		["04_parking_courtyard.png", "res://scenes/ParkingStage.tscn", {"phase": "reception", "case_id": "case-01-condensacion-volvo", "challenge_id": "paralelo"}],
-		["05_touge_initial_d.png", "res://scenes/TougeStage.tscn", {"track_id": "b3-radio-decreciente", "rival_id": "lucas-vtec", "is_drift": false}],
-		["06_garage_nfs_gt.png", "res://scenes/ProjectGarage.tscn", {}],
-		["07_academy_atlas.png", "res://scenes/AcademyAtlas.tscn", {}],
-		["08_arcade_blacklist.png", "res://scenes/ArcadeBlacklist.tscn", {"tab": 1}],
+		["01_title_free_parking.png", "res://scenes/TitleScreen.tscn", {}],
+		["02_parking_school_wheel.png", "res://scenes/ParkingStage.tscn", {"phase": "practice", "challenge_id": "paralelo"}],
+		["03_parking_free_roam_4boxes.png", "res://scenes/ParkingStage.tscn", {"phase": "practice", "challenge_id": "free-roam", "free_roam": true}],
+		["04_touge_manual_wheel.png", "res://scenes/TougeStage.tscn", {"track_id": "b1-curva-escuela", "free_roam": true}],
 	]
 
 	for item in shots:
@@ -28,6 +30,8 @@ func _capture() -> void:
 			continue
 		var inst := packed.instantiate()
 		root.add_child(inst)
+		if fname == "02_parking_school_wheel.png":
+			inst._select_direct_gear("R")
 		for _i in range(8):
 			await process_frame
 		var img := root.get_texture().get_image()
@@ -38,4 +42,6 @@ func _capture() -> void:
 		inst.queue_free()
 		await process_frame
 
+	sm.data["settings"]["touch_mode"] = "auto"
+	sm.save_game()
 	quit(0)

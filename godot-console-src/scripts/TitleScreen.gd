@@ -220,16 +220,30 @@ func _build_ui() -> void:
 			SceneManager.go_to("res://scenes/AcademyAtlas.tscn")
 	))
 
-	# Bottom utility button
+	# Dedicated 1-Click Free Parking & Driving Academy Row + Settings
+	var bottom_actions: HBoxContainer = HBoxContainer.new()
+	bottom_actions.add_theme_constant_override("separation", 10)
+	hero_col.add_child(bottom_actions)
+
+	var free_park_btn: Button = Button.new()
+	free_park_btn.text = "[P] SOLO PARKING & MANEJO LIBRE 1:1 (FANTASMA)"
+	free_park_btn.custom_minimum_size = Vector2(395.0, 40.0)
+	ThemeFactory.style_button(free_park_btn, ThemeFactory.PURPLE, true, 13, 14, 8)
+	free_park_btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		SceneManager.go_to("res://scenes/ParkingStage.tscn", {"phase": "practice", "challenge_id": "paralelo"})
+	)
+	bottom_actions.add_child(free_park_btn)
+
 	var settings_btn: Button = Button.new()
-	settings_btn.text = "[AJUSTES DE AUDIO & CONTROLES]"
-	settings_btn.custom_minimum_size = Vector2(620.0, 36.0)
-	ThemeFactory.style_button(settings_btn, ThemeFactory.PLATINUM, false, 13, 14, 7)
+	settings_btn.text = "[AJUSTES & VOLANTE]"
+	settings_btn.custom_minimum_size = Vector2(215.0, 40.0)
+	ThemeFactory.style_button(settings_btn, ThemeFactory.PLATINUM, false, 13, 12, 8)
 	settings_btn.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
 		_open_settings_modal()
 	)
-	hero_col.add_child(settings_btn)
+	bottom_actions.add_child(settings_btn)
 
 	# Lower flex spacer
 	var mid_sp_bot: Control = Control.new()

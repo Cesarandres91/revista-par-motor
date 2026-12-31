@@ -811,6 +811,16 @@ func _build_ackermann_tab() -> void:
 	var s_sp: Control = Control.new()
 	s_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sum_row.add_child(s_sp)
+
+	var free_patio_btn: Button = Button.new()
+	free_patio_btn.text = "[▶ PATIO ABIERTO DE MANEJO LIBRE (4 BOXES)]"
+	ThemeFactory.style_button(free_patio_btn, ThemeFactory.EMERALD, true, 11, 10, 4)
+	free_patio_btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		SceneManager.go_to("res://scenes/ParkingStage.tscn", {"phase": "practice", "challenge_id": "free-roam", "free_roam": true})
+	)
+	sum_row.add_child(free_patio_btn)
+
 	sum_row.add_child(ThemeFactory.make_badge(
 		"★ ESTRELLAS: %d / %d" % [earned_total, challenges.size() * 3],
 		ThemeFactory.AMBER,

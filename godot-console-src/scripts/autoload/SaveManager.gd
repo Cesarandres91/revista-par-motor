@@ -63,6 +63,7 @@ func _default_state() -> Dictionary:
 		"completed_classes": [],
 		"unlocked_trophies": [],
 		"personal_ghosts": {},
+		"parking_ghosts": {},
 		"shift_tracker": {
 			"cases_in_shift": 0,
 			"income": 0,
@@ -86,7 +87,9 @@ func _default_state() -> Dictionary:
 			"music_vol": 0.45,
 			"sfx_vol": 0.78,
 			"touch_mode": "auto",
+			"steer_ui_mode": "wheel",
 			"auto_gearbox": true,
+			"parking_manual": false,
 		},
 	}
 
@@ -409,6 +412,18 @@ func save_personal_ghost(track_id: String, frames: Array) -> void:
 func get_personal_ghost(track_id: String) -> Array:
 	var pg: Dictionary = data.get("personal_ghosts", {})
 	return pg.get(track_id, [])
+
+func save_parking_ghost(challenge_id: String, frames: Array, vehicle_id: String) -> void:
+	if frames.size() < 4:
+		return
+	var pg: Dictionary = data.get("parking_ghosts", {})
+	pg[challenge_id] = {"vehicle_id": vehicle_id, "frames": frames}
+	data["parking_ghosts"] = pg
+	save_game()
+
+func get_parking_ghost(challenge_id: String) -> Dictionary:
+	var pg: Dictionary = data.get("parking_ghosts", {})
+	return pg.get(challenge_id, {})
 
 func mark_rival_defeated(rival_id: String, cash_prize: int, visual_unlock: Dictionary) -> void:
 	var defeated: Array = data["defeated_rivals"]

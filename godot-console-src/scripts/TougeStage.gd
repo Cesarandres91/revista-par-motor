@@ -4,6 +4,7 @@ class TachometerWidget extends Control:
 	var rpm: float = 900.0
 	var redline: float = 6500.0
 	var gear_str: String = "1"
+	var is_manual: bool = false
 	var speed_kmh: float = 0.0
 	var boost: float = 0.0
 	var brake_temp: float = 80.0
@@ -16,7 +17,6 @@ class TachometerWidget extends Control:
 		draw_arc(c, r + 8.0, 0.0, TAU, 48, Color(0.24, 0.34, 0.48, 0.72), 1.5)
 		draw_arc(c, r, deg_to_rad(135.0), deg_to_rad(405.0), 42, Color(0.22, 0.28, 0.38, 0.85), 7.0)
 
-		# RPM thousand ticks
 		var max_k: int = maxi(6, int(ceil(redline / 1000.0)))
 		for k in range(max_k + 1):
 			var ku: float = float(k) / float(max_k)
@@ -38,11 +38,12 @@ class TachometerWidget extends Control:
 		draw_circle(c, 6.5, ThemeFactory.AMBER)
 
 		var font: Font = ThemeDB.fallback_font
-		draw_string(font, c + Vector2(-18, -10), gear_str, HORIZONTAL_ALIGNMENT_CENTER, 36, 30, ThemeFactory.AMBER if u < 0.90 else ThemeFactory.CRIMSON)
+		var g_col: Color = ThemeFactory.CRIMSON if (gear_str == "R" or u >= 0.92) else (ThemeFactory.TEXT_MUTED if gear_str == "N" else ThemeFactory.AMBER)
+		draw_string(font, c + Vector2(-24, -10), gear_str, HORIZONTAL_ALIGNMENT_CENTER, 48, 30, g_col)
+		draw_string(font, c + Vector2(-36, -36), "MANUAL" if is_manual else "AUTO", HORIZONTAL_ALIGNMENT_CENTER, 72, 9, ThemeFactory.CYAN if is_manual else ThemeFactory.TEXT_MUTED)
 		draw_string(font, c + Vector2(-42, 26), "%d km/h" % int(round(speed_kmh)), HORIZONTAL_ALIGNMENT_CENTER, 84, 15, Color.WHITE)
 		draw_string(font, c + Vector2(-42, 41), "%d RPM" % int(round(rpm)), HORIZONTAL_ALIGNMENT_CENTER, 84, 10, ThemeFactory.TEXT_MUTED)
 
-		# Turbo Boost & Brake Thermal bars at base
 		draw_rect(Rect2(c.x - 44, c.y + r - 12, 40, 5), Color(0.13, 0.16, 0.22))
 		draw_rect(Rect2(c.x - 44, c.y + r - 12, 40 * clampf(boost, 0.0, 1.0), 5), ThemeFactory.CYAN)
 		var heat_u: float = clampf((brake_temp - 70.0) / maxf(100.0, fade_temp - 30.0), 0.0, 1.0)
@@ -62,8 +63,7 @@ class GForcePedalWidget extends Control:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.035, 0.048, 0.075, 0.90))
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.24, 0.34, 0.48, 0.65), false, 1.5)
 
-		# G-Force Friction Circle on left
-		var gc: Vector2 = Vector2(48, 52)
+		var gc := Vector2(48, 52)
 		var gr: float = 34.0
 		draw_circle(gc, gr, Color(0.07, 0.10, 0.15, 0.95))
 		draw_arc(gc, gr, 0.0, TAU, 36, Color(0.28, 0.84, 1.0, 0.65), 1.6)
@@ -83,7 +83,6 @@ class GForcePedalWidget extends Control:
 		var font: Font = ThemeDB.fallback_font
 		draw_string(font, Vector2(10, 14), "G-CIRCLE (%.2fG)" % sqrt(lat_g * lat_g + long_g * long_g), HORIZONTAL_ALIGNMENT_LEFT, 96, 10, ThemeFactory.CYAN)
 
-		# Pedal vertical bars on right
 		var bx_brk: float = 104.0
 		var bx_gas: float = 126.0
 		var bh: float = 60.0
@@ -95,7 +94,6 @@ class GForcePedalWidget extends Control:
 		draw_string(font, Vector2(bx_brk, 94), "FRN", HORIZONTAL_ALIGNMENT_LEFT, 22, 9, ThemeFactory.TEXT_MUTED)
 		draw_string(font, Vector2(bx_gas, 94), "GAS", HORIZONTAL_ALIGNMENT_LEFT, 24, 9, ThemeFactory.TEXT_MUTED)
 
-		# Steering center bar
 		var sx: float = 14.0
 		var sw: float = 68.0
 		var sy: float = 90.0
@@ -122,7 +120,7 @@ class MinimapWidget extends Control:
 		var sy: float = (size.y - pad * 2.0) / maxf(1.0, bounds.size.y)
 		var sc: float = minf(sx, sy)
 		var off: Vector2 = (size - bounds.size * sc) * 0.5
-		var mapped: PackedVector2Array = PackedVector2Array()
+		var mapped := PackedVector2Array()
 		for p in track_pts:
 			mapped.append((p - bounds.position) * sc + off)
 		draw_polyline(mapped, Color(0.22, 0.28, 0.38, 0.95), 5.0)
@@ -141,6 +139,7 @@ const PX_PER_M := 26.0
 var _track_id: String = "b1-curva-escuela"
 var _rival_id: String = ""
 var _is_drift: bool = false
+var _is_free_roam: bool = false
 var _track: Dictionary = {}
 var _rival: Dictionary = {}
 var _car_spec: Dictionary = {}
@@ -150,7 +149,9 @@ var pos_m: Vector2 = Vector2.ZERO
 var vel_m: Vector2 = Vector2.ZERO
 var theta: float = 0.0
 var steer_rad: float = 0.0
-var gear_idx: int = 0
+var gear_idx: int = 0 # 0..gears.size()-1 when drive_state == 1
+var drive_state: int = 1 # 1 = Forward gear_idx, 0 = Neutral (N), -1 = Reverse (R)
+var _rev_engage_hold: float = 0.0
 var rpm: float = 900.0
 var boost: float = 0.0
 var brake_temp_c: float = 80.0
@@ -163,7 +164,7 @@ var long_g_smooth: float = 0.0
 
 var auto_gearbox: bool = true
 var show_racing_line: bool = true
-var cam_mode: int = 0 # 0: Dinámica Touge, 1: Cercana GT, 2: Helicóptero
+var cam_mode: int = 0
 var timer_s: float = 0.0
 var finished: bool = false
 var drift_score: int = 0
@@ -172,31 +173,27 @@ var drift_mult: float = 1.0
 var _drift_bank_timer: float = 0.0
 var _last_spine_idx: int = 0
 var _shake: float = 0.0
+var _wall_hit_cd: float = 0.0
 
-# Countdown & Initial D Cut-Ins
-var _countdown_t: float = 2.1
+var _countdown_t: float = 1.8
 var _last_count_int: int = 4
 var _cutin_cooldown: float = 0.0
 var _was_behind_rival: bool = true
 
-# Personal Ghost recording & playback
 var _saved_ghost: Array = []
 var _recorded_ghost: Array = []
 var _ghost_sample_accum: float = 0.0
 var _personal_ghost_node: Car2D
 
-# Rival AI
 var _rival_dist: float = 0.0
 var _rival_pos_m: Vector2 = Vector2.ZERO
 var _rival_theta: float = 0.0
 var _rival_finished: bool = false
 
-# Cached procedural mountain scenery
 var _trees_cache: Array[Dictionary] = []
 var _chevrons_cache: Array[Dictionary] = []
 var _curb_indices: Dictionary = {}
 
-# Scene Nodes
 var _camera: Camera2D
 var _road_canvas: Node2D
 var _car_node: Car2D
@@ -209,6 +206,7 @@ var _tach: TachometerWidget
 var _gforce_widget: GForcePedalWidget
 var _minimap: MinimapWidget
 var _hud_top: Label
+var _gb_btn: Button
 var _gap_banner: PanelContainer
 var _gap_lbl: Label
 var _stage_banner: PanelContainer
@@ -226,11 +224,12 @@ func _ready() -> void:
 	_track_id = str(SceneManager.scene_params.get("track_id", "b1-curva-escuela"))
 	_rival_id = str(SceneManager.scene_params.get("rival_id", ""))
 	_is_drift = bool(SceneManager.scene_params.get("is_drift", false))
+	_is_free_roam = bool(SceneManager.scene_params.get("free_roam", false))
 	_track = GameData.get_track(_track_id)
 	if not _rival_id.is_empty():
 		_rival = GameData.get_rival(_rival_id)
 	_spine = _track.get("spine", [])
-	_saved_ghost = SaveManager.get_personal_ghost(_track_id)
+	_saved_ghost = SaveManager.get_personal_ghost(_track_id) if not _is_free_roam else []
 
 	var g: Dictionary = SaveManager.data.get("garage", {})
 	var car_id: String = str(g.get("selected_car", "mazda3-bp"))
@@ -278,12 +277,10 @@ func _build_scenery_cache() -> void:
 			var cp: Vector2 = Vector2(sx + nx * (half_w + 2.0) * out_sign, sy + ny * (half_w + 2.0) * out_sign)
 			_chevrons_cache.append({"pos": cp, "angle": ang})
 
-		# Scatter cedar/pine trees safely away from road
 		if i % 3 == 0:
 			for side in [-1.0, 1.0]:
 				var dist_out: float = half_w + rng.randf_range(5.5, 22.0)
 				var tp: Vector2 = Vector2(sx + nx * dist_out * side, sy + ny * dist_out * side)
-				# Ensure tree isn't overlapping another switchback leg of the track
 				var too_close: bool = false
 				for j in range(0, _spine.size(), 5):
 					var osp: Dictionary = _spine[j]
@@ -352,7 +349,6 @@ func _draw():
 			light.blend_mode = Light2D.BLEND_MODE_ADD
 			add_child(light)
 
-	# Personal Best Ghost Car
 	_personal_ghost_node = Car2D.new()
 	_personal_ghost_node.is_ghost = true
 	_personal_ghost_node.ghost_color = Color(0.28, 0.86, 1.0, 0.36)
@@ -361,14 +357,12 @@ func _draw():
 	add_child(_personal_ghost_node)
 	_personal_ghost_node.setup(_car_spec, PX_PER_M)
 
-	# Player Car2D
 	_car_node = Car2D.new()
 	_car_node.headlights_on = is_night
 	_car_node.z_index = 6
 	add_child(_car_node)
 	_car_node.setup(_car_spec, PX_PER_M)
 
-	# Rival AI Car2D
 	if not _rival.is_empty():
 		_rival_node = Car2D.new()
 		_rival_node.headlights_on = is_night
@@ -388,7 +382,6 @@ func draw_track(canvas: Node2D) -> void:
 	var ww: float = float(_track.get("worldW", 220.0)) * PX_PER_M
 	var wh: float = float(_track.get("worldH", 160.0)) * PX_PER_M
 
-	# Deep mountain forest terrain + topographic contour rings
 	canvas.draw_rect(Rect2(-1600, -1600, ww + 3200, wh + 3200), Color(0.065, 0.115, 0.085))
 	for band in range(8):
 		var inset: float = float(band) * 140.0 - 500.0
@@ -398,11 +391,10 @@ func draw_track(canvas: Node2D) -> void:
 	if seg_count < 1:
 		return
 
-	# Extended staging asphalt behind start & past finish so road never cuts abruptly in camera
 	var l_first: Vector2 = Vector2(float((left_edge[0] as Dictionary)["x"]), float((left_edge[0] as Dictionary)["y"])) * PX_PER_M
 	var r_first: Vector2 = Vector2(float((right_edge[0] as Dictionary)["x"]), float((right_edge[0] as Dictionary)["y"])) * PX_PER_M
 	var l_second: Vector2 = Vector2(float((left_edge[1] as Dictionary)["x"]), float((left_edge[1] as Dictionary)["y"])) * PX_PER_M
-	var dir_back: Vector2 = (l_first - l_second).normalized() * (22.0 * PX_PER_M)
+	var dir_back: Vector2 = (l_first - l_second).normalized() * (24.0 * PX_PER_M)
 	canvas.draw_colored_polygon(PackedVector2Array([l_first + dir_back, l_first, r_first, r_first + dir_back]), Color(0.145, 0.162, 0.195))
 	canvas.draw_line(l_first + dir_back, l_first, Color(0.86, 0.90, 0.95, 0.85), 3.5)
 	canvas.draw_line(r_first + dir_back, r_first, Color(0.86, 0.90, 0.95, 0.85), 3.5)
@@ -410,12 +402,11 @@ func draw_track(canvas: Node2D) -> void:
 	var l_last: Vector2 = Vector2(float((left_edge[seg_count] as Dictionary)["x"]), float((left_edge[seg_count] as Dictionary)["y"])) * PX_PER_M
 	var r_last: Vector2 = Vector2(float((right_edge[seg_count] as Dictionary)["x"]), float((right_edge[seg_count] as Dictionary)["y"])) * PX_PER_M
 	var l_prev: Vector2 = Vector2(float((left_edge[seg_count - 1] as Dictionary)["x"]), float((left_edge[seg_count - 1] as Dictionary)["y"])) * PX_PER_M
-	var dir_fwd: Vector2 = (l_last - l_prev).normalized() * (22.0 * PX_PER_M)
+	var dir_fwd: Vector2 = (l_last - l_prev).normalized() * (24.0 * PX_PER_M)
 	canvas.draw_colored_polygon(PackedVector2Array([l_last, l_last + dir_fwd, r_last + dir_fwd, r_last]), Color(0.145, 0.162, 0.195))
 	canvas.draw_line(l_last, l_last + dir_fwd, Color(0.86, 0.90, 0.95, 0.85), 3.5)
 	canvas.draw_line(r_last, r_last + dir_fwd, Color(0.86, 0.90, 0.95, 0.85), 3.5)
 
-	# 1. Mountain shoulder verge & Quad-by-Quad Asphalt Road (100% immune to U-turn triangulation glitches!)
 	for i in range(seg_count):
 		var l0_d: Dictionary = left_edge[i]
 		var l1_d: Dictionary = left_edge[i + 1]
@@ -427,16 +418,13 @@ func draw_track(canvas: Node2D) -> void:
 		var r0: Vector2 = Vector2(float(r0_d["x"]), float(r0_d["y"])) * PX_PER_M
 		var r1: Vector2 = Vector2(float(r1_d["x"]), float(r1_d["y"])) * PX_PER_M
 
-		# Gravel shoulder margin outside asphalt
 		var n0: Vector2 = (r0 - l0).normalized() * (1.35 * PX_PER_M)
 		var n1: Vector2 = (r1 - l1).normalized() * (1.35 * PX_PER_M)
 		canvas.draw_colored_polygon(PackedVector2Array([l0 - n0, l1 - n1, r1 + n1, r0 + n0]), Color(0.11, 0.125, 0.11))
 
-		# Subtle alternating asphalt paver tone for real speed perception
 		var asp_col: Color = Color(0.155, 0.172, 0.205) if (i / 2) % 2 == 0 else Color(0.145, 0.162, 0.195)
 		canvas.draw_colored_polygon(PackedVector2Array([l0, l1, r1, r0]), asp_col)
 
-		# FIA / Touge Red-White Rumble Curbs at apexes
 		if _curb_indices.has(i):
 			var curb_col: Color = Color(0.90, 0.20, 0.18) if i % 2 == 0 else Color(0.94, 0.95, 0.97)
 			var c_side: float = float(_curb_indices[i])
@@ -449,7 +437,6 @@ func draw_track(canvas: Node2D) -> void:
 				var in1_l: Vector2 = l1.lerp(r1, 0.09)
 				canvas.draw_colored_polygon(PackedVector2Array([l0, l1, in1_l, in0_l]), curb_col)
 
-	# 2. Crisp white shoulder lines + W-Beam Steel Guardrails with posts
 	var l_pts := PackedVector2Array()
 	var r_pts := PackedVector2Array()
 	for i in range(seg_count + 1):
@@ -467,7 +454,6 @@ func draw_track(canvas: Node2D) -> void:
 	canvas.draw_polyline(l_pts, Color(0.86, 0.90, 0.95, 0.88), 3.5)
 	canvas.draw_polyline(r_pts, Color(0.86, 0.90, 0.95, 0.88), 3.5)
 
-	# 3. Center dashed Touge amber line
 	for i in range(0, _spine.size() - 2, 4):
 		var s0: Dictionary = _spine[i]
 		var s2: Dictionary = _spine[i + 2]
@@ -475,7 +461,6 @@ func draw_track(canvas: Node2D) -> void:
 		var b: Vector2 = Vector2(float(s2["x"]), float(s2["y"])) * PX_PER_M
 		canvas.draw_line(a, b, Color(0.95, 0.74, 0.16, 0.72), 2.5)
 
-	# 4. Gran Turismo Dynamic Tricolor Racing Line + Braking Markers
 	if show_racing_line and ideal_line.size() >= 2:
 		for i in range(ideal_line.size() - 1):
 			var p1: Dictionary = ideal_line[i]
@@ -492,7 +477,6 @@ func draw_track(canvas: Node2D) -> void:
 				col, 4.2
 			)
 
-	# 5. Finish Checkered Gantry
 	var fin: Dictionary = _track.get("finish", {})
 	if not fin.is_empty():
 		var fx: float = float(fin.get("x", 0.0)) * PX_PER_M
@@ -507,7 +491,6 @@ func draw_track(canvas: Node2D) -> void:
 			var u1: float = float(k + 1) / 10.0
 			canvas.draw_line(p_a.lerp(p_b, u0), p_a.lerp(p_b, u1), Color.WHITE if k % 2 == 0 else Color(0.08, 0.09, 0.12), 13.0)
 
-	# 6. Red/White Chevron Corner Signs & Mountain Cedar Trees
 	for chv in _chevrons_cache:
 		var cp: Vector2 = (chv["pos"] as Vector2) * PX_PER_M
 		var ca: float = float(chv["angle"])
@@ -536,7 +519,6 @@ func _build_ui() -> void:
 	root.theme = ThemeFactory.build_base_theme()
 	ui.add_child(root)
 
-	# Initial D radial speed lines shader
 	var sl_rect := ColorRect.new()
 	sl_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	sl_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -546,7 +528,6 @@ func _build_ui() -> void:
 	sl_rect.material = _speed_mat
 	root.add_child(sl_rect)
 
-	# Top Telemetry Bar
 	var top := PanelContainer.new()
 	top.position = Vector2(14, 10)
 	top.size = Vector2(1252, 52)
@@ -554,44 +535,54 @@ func _build_ui() -> void:
 	root.add_child(top)
 
 	var th := HBoxContainer.new()
-	th.add_theme_constant_override("separation", 8)
+	th.add_theme_constant_override("separation", 6)
 	th.alignment = BoxContainer.ALIGNMENT_CENTER
 	top.add_child(th)
 
 	var back_b := Button.new()
 	back_b.text = "◀ Arcade"
-	ThemeFactory.style_button(back_b, ThemeFactory.TEXT_MUTED, false, 12, 10, 4)
+	ThemeFactory.style_button(back_b, ThemeFactory.TEXT_MUTED, false, 11, 8, 4)
 	back_b.pressed.connect(func():
-		AudioManager.stop_engine()
+		AudioManager.silence_all_sfx()
 		SceneManager.go_to("res://scenes/ArcadeBlacklist.tscn")
 	)
 	th.add_child(back_b)
 
 	var hub_b := Button.new()
 	hub_b.text = "◀ Taller"
-	ThemeFactory.style_button(hub_b, ThemeFactory.TEXT_MUTED, false, 12, 10, 4)
+	ThemeFactory.style_button(hub_b, ThemeFactory.TEXT_MUTED, false, 11, 8, 4)
 	hub_b.pressed.connect(func():
-		AudioManager.stop_engine()
+		AudioManager.silence_all_sfx()
 		SceneManager.go_to("res://scenes/WorkshopHub.tscn")
 	)
 	th.add_child(hub_b)
 
 	th.add_child(ThemeFactory.make_pp_badge(int(_car_spec.get("pp", 400)), str(_car_spec.get("drivetrain", "fwd"))))
 
-	_hud_top = ThemeFactory.make_label("", 13, Color.WHITE)
+	_hud_top = ThemeFactory.make_label("", 12, Color.WHITE)
 	_hud_top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hud_top.clip_text = true
 	th.add_child(_hud_top)
 
+	var touch_b := Button.new()
+	touch_b.text = "Volante"
+	ThemeFactory.style_button(touch_b, ThemeFactory.CYAN, false, 11, 7, 4)
+	touch_b.pressed.connect(func():
+		AudioManager.play_ui_click()
+		if _touch != null:
+			touch_b.text = _touch.cycle_steer_or_visibility()
+	)
+	th.add_child(touch_b)
+
 	var cam_b := Button.new()
-	cam_b.text = "[C] Cám: Touge"
-	ThemeFactory.style_button(cam_b, ThemeFactory.PURPLE, false, 11, 8, 4)
+	cam_b.text = "[C] Touge"
+	ThemeFactory.style_button(cam_b, ThemeFactory.PURPLE, false, 11, 7, 4)
 	cam_b.pressed.connect(func(): _cycle_cam(cam_b))
-	cam_b.name = "CamBtn"
 	th.add_child(cam_b)
 
 	var line_b := Button.new()
 	line_b.text = "Trazada: ON"
-	ThemeFactory.style_button(line_b, ThemeFactory.EMERALD, false, 11, 8, 4)
+	ThemeFactory.style_button(line_b, ThemeFactory.EMERALD, false, 11, 7, 4)
 	line_b.pressed.connect(func():
 		show_racing_line = not show_racing_line
 		line_b.text = "Trazada: ON" if show_racing_line else "Trazada: OFF"
@@ -599,23 +590,38 @@ func _build_ui() -> void:
 	)
 	th.add_child(line_b)
 
-	var gb_b := Button.new()
-	gb_b.text = "Caja: AT" if auto_gearbox else "Caja: MT"
-	ThemeFactory.style_button(gb_b, ThemeFactory.AMBER, false, 11, 8, 4)
-	gb_b.pressed.connect(func():
+	_gb_btn = Button.new()
+	_gb_btn.text = "Caja: AT" if auto_gearbox else "Caja: MT"
+	ThemeFactory.style_button(_gb_btn, ThemeFactory.AMBER, not auto_gearbox, 11, 8, 4)
+	_gb_btn.pressed.connect(func():
+		AudioManager.play_ui_click()
 		auto_gearbox = not auto_gearbox
 		SaveManager.data["settings"]["auto_gearbox"] = auto_gearbox
-		gb_b.text = "Caja: AT" if auto_gearbox else "Caja: MT"
+		SaveManager.save_game()
+		_gb_btn.text = "Caja: AT" if auto_gearbox else "Caja: MT"
+		ThemeFactory.style_button(_gb_btn, ThemeFactory.AMBER, not auto_gearbox, 11, 8, 4)
+		if _touch != null:
+			_touch.set_manual_mode_ui(not auto_gearbox)
 	)
-	th.add_child(gb_b)
+	th.add_child(_gb_btn)
+
+	var free_b := Button.new()
+	free_b.text = "Modo: LIBRE" if _is_free_roam else "Modo: META"
+	ThemeFactory.style_button(free_b, ThemeFactory.EMERALD if _is_free_roam else ThemeFactory.TEXT_MUTED, _is_free_roam, 11, 7, 4)
+	free_b.pressed.connect(func():
+		AudioManager.play_ui_click()
+		_is_free_roam = not _is_free_roam
+		free_b.text = "Modo: LIBRE" if _is_free_roam else "Modo: META"
+		ThemeFactory.style_button(free_b, ThemeFactory.EMERALD if _is_free_roam else ThemeFactory.TEXT_MUTED, _is_free_roam, 11, 7, 4)
+	)
+	th.add_child(free_b)
 
 	var rst_b := Button.new()
 	rst_b.text = "↻ [R]"
-	ThemeFactory.style_button(rst_b, ThemeFactory.CYAN, false, 11, 8, 4)
+	ThemeFactory.style_button(rst_b, ThemeFactory.CYAN, false, 11, 7, 4)
 	rst_b.pressed.connect(_reset_run)
 	th.add_child(rst_b)
 
-	# 1v1 Cat & Mouse Gap Meter
 	_gap_banner = PanelContainer.new()
 	_gap_banner.position = Vector2(430, 68)
 	_gap_banner.size = Vector2(420, 32)
@@ -625,7 +631,6 @@ func _build_ui() -> void:
 	_gap_banner.add_child(_gap_lbl)
 	root.add_child(_gap_banner)
 
-	# Initial D Stage Intro & Countdown Banner
 	_stage_banner = PanelContainer.new()
 	_stage_banner.position = Vector2(360, 118)
 	_stage_banner.size = Vector2(560, 82)
@@ -640,7 +645,6 @@ func _build_ui() -> void:
 	_stage_banner.add_child(sb_v)
 	root.add_child(_stage_banner)
 
-	# Dynamic Anime Action Cut-In Toast (top-left under HUD)
 	_cutin_card = PanelContainer.new()
 	_cutin_card.position = Vector2(18, 74)
 	_cutin_card.custom_minimum_size = Vector2(300, 68)
@@ -660,13 +664,11 @@ func _build_ui() -> void:
 	_cutin_card.add_child(ci_h)
 	root.add_child(_cutin_card)
 
-	# Drift Combo Banner
 	_drift_lbl = ThemeFactory.make_label("", 22, ThemeFactory.PURPLE, false, HORIZONTAL_ALIGNMENT_CENTER)
 	_drift_lbl.position = Vector2(450, 210)
 	_drift_lbl.size = Vector2(380, 36)
 	root.add_child(_drift_lbl)
 
-	# Minimap top-right
 	_minimap = MinimapWidget.new()
 	_minimap.position = Vector2(1096, 72)
 	_minimap.size = Vector2(170, 134)
@@ -687,14 +689,12 @@ func _build_ui() -> void:
 	_minimap.bounds = Rect2(min_p, (max_p - min_p).max(Vector2(10, 10))).grow(16.0)
 	root.add_child(_minimap)
 
-	# Gran Turismo G-Force Friction Circle & Pedals (bottom-left)
 	_gforce_widget = GForcePedalWidget.new()
 	_gforce_widget.position = Vector2(18, 594)
 	_gforce_widget.size = Vector2(154, 106)
 	_gforce_widget.max_mu = float(_car_spec.get("mu", 0.95))
 	root.add_child(_gforce_widget)
 
-	# Anime Analog Tachometer (bottom-right)
 	_tach = TachometerWidget.new()
 	_tach.position = Vector2(1084, 524)
 	_tach.size = Vector2(182, 182)
@@ -705,6 +705,7 @@ func _build_ui() -> void:
 	_touch.shift_up_requested.connect(func(): _shift_gear(1))
 	_touch.shift_down_requested.connect(func(): _shift_gear(-1))
 	root.add_child(_touch)
+	_touch.set_manual_mode_ui(not auto_gearbox)
 
 	_finish_modal = ColorRect.new()
 	_finish_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -716,7 +717,7 @@ func _cycle_cam(btn: Button = null) -> void:
 	cam_mode = (cam_mode + 1) % 3
 	var names: Array[String] = ["Touge", "Cercana GT", "Aérea"]
 	if btn != null:
-		btn.text = "[C] Cám: " + names[cam_mode]
+		btn.text = "[C] " + names[cam_mode]
 
 func _trigger_cutin(text: String, mood_or_rival: String, accent: Color) -> void:
 	if _cutin_cooldown > 0.0:
@@ -743,6 +744,8 @@ func _reset_run() -> void:
 	prev_vel_m = Vector2.ZERO
 	steer_rad = 0.0
 	gear_idx = 0
+	drive_state = 1
+	_rev_engage_hold = 0.0
 	rpm = float(_car_spec.get("idleRpm", 800.0))
 	boost = 0.0
 	brake_temp_c = 80.0
@@ -752,9 +755,10 @@ func _reset_run() -> void:
 	drift_combo = 0
 	drift_mult = 1.0
 	_last_spine_idx = 0
-	_countdown_t = 1.8
+	_countdown_t = 0.0 if _is_free_roam else 1.8
 	_last_count_int = 4
 	_cutin_cooldown = 0.0
+	_wall_hit_cd = 0.0
 	_was_behind_rival = true
 	_recorded_ghost.clear()
 	_ghost_sample_accum = 0.0
@@ -768,7 +772,7 @@ func _reset_run() -> void:
 		_update_rival(0.0)
 	_update_personal_ghost(0.0)
 
-	_stage_banner.visible = true
+	_stage_banner.visible = not _is_free_roam
 	_stage_banner.modulate.a = 1.0
 	if not _rival.is_empty():
 		_stage_title_lbl.text = "BLACKLIST #%d · %s" % [int(_rival.get("blacklistRank", 5)), str(_rival.get("name", ""))]
@@ -778,7 +782,7 @@ func _reset_run() -> void:
 	_stage_sub_lbl.text = "● ● ●  PREPARADO"
 	_hud_top.text = "%s  ·  00.00s  ·  %s  ·  Pendiente: %s  ·  Frenos: %d°C" % [
 		str(_track.get("shortTitle", "")),
-		"MODO DRIFT" if _is_drift else "Sector 1/3",
+		"PASEO LIBRE" if _is_free_roam else ("MODO DRIFT" if _is_drift else "Sector 1/3"),
 		str(_track.get("slopeSummary", "0%")),
 		int(brake_temp_c),
 	]
@@ -789,13 +793,44 @@ func _reset_run() -> void:
 
 	_sync_nodes(true)
 
+## Full sequential shifting supporting Reverse (R) <-> Neutral (N) <-> 1..6!
 func _shift_gear(delta_g: int) -> void:
 	var gears: Array = _car_spec.get("gearMaxKmh", [45, 80, 115, 150, 185])
-	var next: int = clampi(gear_idx + delta_g, 0, gears.size() - 1)
-	if next != gear_idx:
-		if delta_g < 0 and rpm > float(_car_spec.get("redlineRpm", 6500.0)) * 0.65:
-			_car_node.trigger_backfire()
-		gear_idx = next
+	# Switching gear manually automatically enables Manual Transmission (MT)!
+	if auto_gearbox:
+		auto_gearbox = false
+		SaveManager.data["settings"]["auto_gearbox"] = false
+		if _gb_btn != null:
+			_gb_btn.text = "Caja: MT"
+			ThemeFactory.style_button(_gb_btn, ThemeFactory.AMBER, true, 11, 8, 4)
+		if _touch != null:
+			_touch.set_manual_mode_ui(true)
+
+	if delta_g > 0:
+		if drive_state == -1:
+			drive_state = 0
+			AudioManager.play_gear_shift(false)
+		elif drive_state == 0:
+			drive_state = 1
+			gear_idx = 0
+			AudioManager.play_gear_shift(false)
+		elif gear_idx < gears.size() - 1:
+			gear_idx += 1
+			AudioManager.play_gear_shift(false)
+	elif delta_g < 0:
+		if drive_state == 1:
+			if gear_idx > 0:
+				if rpm > float(_car_spec.get("redlineRpm", 6500.0)) * 0.62:
+					_car_node.trigger_backfire()
+				gear_idx -= 1
+				AudioManager.play_gear_shift(false)
+			elif vel_m.length() < 6.0:
+				drive_state = 0
+				AudioManager.play_gear_shift(false)
+		elif drive_state == 0:
+			if vel_m.length() < 4.5:
+				drive_state = -1
+				AudioManager.play_gear_shift(true)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("shift_up"):
@@ -807,22 +842,35 @@ func _unhandled_input(event: InputEvent) -> void:
 			_reset_run()
 		elif event.keycode == KEY_C:
 			_cycle_cam()
+		elif event.keycode == KEY_M:
+			if _gb_btn != null:
+				_gb_btn.pressed.emit()
 
 func _physics_process(delta: float) -> void:
 	if finished:
 		return
 	if _cutin_cooldown > 0.0:
 		_cutin_cooldown -= delta
+	if _wall_hit_cd > 0.0:
+		_wall_hit_cd -= delta
 
-	var steer_in: float = clampf(Input.get_axis("drive_left", "drive_right") + _touch.steer_input, -1.0, 1.0)
-	var throttle: float = clampf(Input.get_action_strength("drive_accel") + _touch.accel_input, 0.0, 1.0)
-	var brake: float = clampf(Input.get_action_strength("drive_brake") + _touch.brake_input, 0.0, 1.0)
-	var handbrake: bool = Input.is_action_pressed("drive_handbrake") or _touch.handbrake_pressed
+	var kb_st: float = Input.get_axis("drive_left", "drive_right")
+	var tch_st: float = _touch.steer_input if _touch != null else 0.0
+	var steer_in: float = clampf(kb_st if absf(kb_st) > 0.05 else tch_st, -1.0, 1.0)
+	var throttle: float = clampf(Input.get_action_strength("drive_accel") + (_touch.accel_input if _touch != null else 0.0), 0.0, 1.0)
+	var brake: float = clampf(Input.get_action_strength("drive_brake") + (_touch.brake_input if _touch != null else 0.0), 0.0, 1.0)
+	var handbrake: bool = Input.is_action_pressed("drive_handbrake") or (_touch != null and _touch.handbrake_pressed)
 
 	var idle_rpm: float = float(_car_spec.get("idleRpm", 800.0))
 	var redline: float = float(_car_spec.get("redlineRpm", 6500.0))
 
-	# Starting Lights Countdown (allows revving on the line!)
+	# Keep G-Circle and Tachometer 100% unobstructed when mobile touch wheel/pedals are visible!
+	if _touch != null:
+		if _gforce_widget != null:
+			_gforce_widget.visible = not _touch.visible
+		if _tach != null:
+			_tach.position = Vector2(1090, 214) if _touch.visible else Vector2(1084, 524)
+
 	if _countdown_t > 0.0:
 		_countdown_t -= delta
 		var c_int: int = int(ceil(_countdown_t * 1.67))
@@ -831,7 +879,7 @@ func _physics_process(delta: float) -> void:
 			_stage_sub_lbl.text = "● ".repeat(4 - c_int) + "  %d..." % c_int
 			AudioManager.play_countdown_beep(false)
 		rpm = lerpf(rpm, lerpf(idle_rpm, redline * 0.85, throttle), delta * 7.0)
-		AudioManager.update_engine(rpm, throttle, 0.0, 0.0, 0.0)
+		AudioManager.update_engine(rpm, throttle, 0.0, 0.0, 0.0, redline, false)
 		if _countdown_t <= 0.0:
 			_stage_sub_lbl.text = "▶ ¡LARGADA / GO!"
 			AudioManager.play_countdown_beep(true)
@@ -841,6 +889,7 @@ func _physics_process(delta: float) -> void:
 			tw.tween_callback(func(): _stage_banner.visible = false)
 		_tach.rpm = rpm
 		_tach.redline = redline
+		_tach.is_manual = not auto_gearbox
 		_tach.queue_redraw()
 		return
 
@@ -854,26 +903,63 @@ func _physics_process(delta: float) -> void:
 	var v_long: float = vel_m.dot(fwd)
 	var v_lat: float = vel_m.dot(right)
 	var speed_ms: float = vel_m.length()
-	var speed_kmh: float = speed_ms * 3.6
+	var speed_kmh: float = absf(v_long) * 3.6
+	if _touch != null:
+		_touch.current_speed_abs = speed_ms
 
 	var gear_max: Array = _car_spec.get("gearMaxKmh", [45.0, 80.0, 115.0, 150.0, 185.0])
 	var gear_labels: Array = _car_spec.get("gears", ["1", "2", "3", "4", "5"])
+
+	# Automatic Transmission + Crash-Escape Reverse Assist
 	if auto_gearbox:
-		if speed_kmh > float(gear_max[gear_idx]) * 0.90 and gear_idx < gear_max.size() - 1:
-			gear_idx += 1
-		elif gear_idx > 0 and speed_kmh < float(gear_max[gear_idx - 1]) * 0.68:
-			gear_idx -= 1
+		if drive_state == 1:
+			if v_long <= 0.45 and brake > 0.25 and throttle < 0.1:
+				_rev_engage_hold += delta
+				if _rev_engage_hold >= 0.10:
+					drive_state = -1
+					AudioManager.play_gear_shift(true)
+			else:
+				_rev_engage_hold = 0.0
+				if speed_kmh > float(gear_max[gear_idx]) * 0.90 and gear_idx < gear_max.size() - 1:
+					gear_idx += 1
+					AudioManager.play_gear_shift(false)
+				elif gear_idx > 0 and speed_kmh < float(gear_max[gear_idx - 1]) * 0.68:
+					gear_idx -= 1
+					AudioManager.play_gear_shift(false)
+		elif drive_state == -1:
+			if throttle > 0.20 and brake < 0.1:
+				if v_long >= -0.45:
+					drive_state = 1
+					gear_idx = 0
+					_rev_engage_hold = 0.0
+					AudioManager.play_gear_shift(false)
+	else:
+		# Manual Gearbox (MT): Also allow quick crash-escape reverse if stopped against wall holding Brake/R for 0.30s!
+		if drive_state == 1 and gear_idx == 0 and absf(v_long) < 0.35 and brake > 0.45 and throttle < 0.05:
+			_rev_engage_hold += delta
+			if _rev_engage_hold >= 0.30:
+				drive_state = -1
+				_rev_engage_hold = 0.0
+				AudioManager.play_gear_shift(true)
+		else:
+			_rev_engage_hold = 0.0
 
-	var cur_g_max: float = maxf(25.0, float(gear_max[gear_idx]))
-	rpm = clampf(lerpf(idle_rpm, redline, speed_kmh / cur_g_max), idle_rpm, redline * 1.04)
+	# Compute realistic RPM per gear (including Manual Rev-Limiter & Neutral free-revving!)
+	var cur_g_max: float = 36.0 if drive_state == -1 else maxf(25.0, float(gear_max[gear_idx]))
+	if drive_state == 0:
+		rpm = lerpf(rpm, lerpf(idle_rpm, redline * 1.01, throttle), delta * 9.5)
+	else:
+		var wheel_rpm: float = lerpf(idle_rpm, redline, speed_kmh / cur_g_max)
+		if speed_kmh < 8.0 and throttle > 0.1:
+			wheel_rpm = maxf(wheel_rpm, idle_rpm + throttle * 1650.0) # Clutch slip launch feel
+		rpm = clampf(wheel_rpm, idle_rpm, redline * 1.02)
 
-	# Turbo spool & Blow-Off Valve ("Psshhh!")
 	var lag: float = float(_car_spec.get("turboLagSec", 0.0))
-	if bool(_car_spec.get("hasTurboWhistle", false)) or float(_car_spec.get("boostMapPct", 0.0)) > 2.0:
+	if drive_state == 1 and (bool(_car_spec.get("hasTurboWhistle", false)) or float(_car_spec.get("boostMapPct", 0.0)) > 2.0):
 		var target_b: float = throttle * smoothstep(2500.0, 4100.0, rpm)
 		boost = move_toward(boost, target_b, delta / maxf(0.14, lag if lag > 0.0 else 0.25))
 	else:
-		boost = 0.0
+		boost = move_toward(boost, 0.0, delta * 5.0)
 
 	if prev_throttle > 0.68 and throttle < 0.16:
 		if boost > 0.35:
@@ -883,11 +969,11 @@ func _physics_process(delta: float) -> void:
 			_car_node.trigger_backfire()
 	prev_throttle = throttle
 
-	# Nearest spine lookup
+	# Nearest spine lookup (full scan fallback if far so reversing / U-turns never lose track!)
 	var best_idx: int = _last_spine_idx
 	var best_d2: float = INF
-	var lo: int = maxi(0, _last_spine_idx - 14)
-	var hi: int = mini(_spine.size() - 1, _last_spine_idx + 26)
+	var lo: int = 0 if _is_free_roam else maxi(0, _last_spine_idx - 22)
+	var hi: int = (_spine.size() - 1) if _is_free_roam else mini(_spine.size() - 1, _last_spine_idx + 28)
 	for i in range(lo, hi + 1):
 		var sp: Dictionary = _spine[i]
 		var d2: float = pos_m.distance_squared_to(Vector2(float(sp["x"]), float(sp["y"])))
@@ -900,20 +986,21 @@ func _physics_process(delta: float) -> void:
 	grade_pct = float(cur_sp.get("gradePct", 0.0))
 	var grade_force: float = -9.81 * (grade_pct / 100.0)
 
-	# Torque acceleration + Slipstream behind 1v1 rival
+	# Torque acceleration + Manual Rev-Limiter Cut + Reverse Drive!
 	var tq_ratio: float = GameData.evaluate_torque_at_rpm(rpm, _car_spec) / maxf(100.0, float(_car_spec.get("torqueNm", 200.0)))
 	var peak_acc: float = float(_car_spec.get("peakAccelMs2", 5.5))
-	var accel: float = throttle * peak_acc * tq_ratio * (1.0 + boost * 0.22)
+	# Gear ratio torque multiplication: lower gears pull harder, stalling high gear uphill feels real in Manual!
+	var gear_torque_mul: float = lerpf(1.18, 0.76, float(gear_idx) / maxf(1.0, float(gear_max.size() - 1)))
+	var hit_limiter: bool = (not auto_gearbox) and drive_state == 1 and speed_kmh >= cur_g_max * 0.99
 	var is_drafting: bool = false
-	if not _rival.is_empty():
+
+	if not _rival.is_empty() and drive_state == 1:
 		var dist_rv: float = pos_m.distance_to(_rival_pos_m)
 		var to_rv: Vector2 = (_rival_pos_m - pos_m).normalized()
 		if dist_rv < 18.0 and dist_rv > 4.2 and fwd.dot(to_rv) > 0.82 and speed_kmh > 65.0:
 			is_drafting = true
-			accel *= 1.14
 			_trigger_cutin("◆ ¡SUCCIÓN / SLIPSTREAM!\nGanando velocidad tras el rival", "point", ThemeFactory.CYAN)
 
-	# Braking & thermal fade (respecting coolMul from Brake Upgrades!)
 	var fade_temp: float = float(_car_spec.get("fadeTempC", 245.0))
 	var cool_mul: float = float(_car_spec.get("coolMul", 1.0))
 	if brake > 0.1 and speed_ms > 2.0:
@@ -923,13 +1010,35 @@ func _physics_process(delta: float) -> void:
 	var fade_mul: float = clampf(1.0 - maxf(0.0, brake_temp_c - fade_temp) / 220.0, 0.55, 1.0)
 	var brake_decel: float = float(_car_spec.get("brakeDecel", 8.6)) * fade_mul
 
-	v_long += (accel + grade_force) * delta
-	if brake > 0.05:
-		v_long = move_toward(v_long, 0.0, brake * brake_decel * delta)
+	# Longitudinal integration supporting Forward (1..6), Neutral (N), AND Reverse (R)!
+	if drive_state == 1:
+		var eff_acc: float = 0.0 if hit_limiter else (throttle * peak_acc * tq_ratio * gear_torque_mul * (1.0 + boost * 0.22) * (1.14 if is_drafting else 1.0))
+		# Engine braking when off-throttle in manual lower gears!
+		var eng_brk: float = (0.8 + (1.0 - float(gear_idx) / 5.0) * 1.4) if throttle < 0.05 else 0.0
+		v_long += (eff_acc + grade_force) * delta
+		if eng_brk > 0.0 and v_long > 0.5:
+			v_long = move_toward(v_long, 0.0, eng_brk * delta)
+		if brake > 0.05:
+			v_long = move_toward(v_long, 0.0, brake * brake_decel * delta)
+		v_long = clampf(v_long, -2.0, float(gear_max[gear_max.size() - 1]) / 3.6)
+	elif drive_state == 0:
+		v_long += grade_force * delta
+		if brake > 0.05:
+			v_long = move_toward(v_long, 0.0, brake * brake_decel * delta)
+	elif drive_state == -1:
+		# Reverse driving: in AT, holding Brake/R reverses; in MT, Gas reverses (or Brake/R if Gas isn't pressed!)
+		var rev_cmd: float = brake if auto_gearbox else (throttle if throttle > 0.05 else brake)
+		var brk_cmd: float = throttle if auto_gearbox else (brake if throttle > 0.05 else 0.0)
+		if brk_cmd > 0.05:
+			v_long = move_toward(v_long, 0.0, brk_cmd * brake_decel * delta)
+		elif rev_cmd > 0.05:
+			v_long = move_toward(v_long, -10.5 * rev_cmd, peak_acc * 0.85 * delta)
+		else:
+			v_long = move_toward(v_long, 0.0, 2.5 * delta)
+
 	if handbrake:
-		v_long = move_toward(v_long, 0.0, 4.8 * delta)
+		v_long = move_toward(v_long, 0.0, 5.2 * delta)
 	v_long -= v_long * (0.012 + 0.00025 * absf(v_long)) * delta * 6.0
-	v_long = clampf(v_long, -6.0, float(gear_max[gear_max.size() - 1]) / 3.6)
 
 	var mu: float = float(_car_spec.get("mu", 0.93))
 	var turn_resp: float = float(_car_spec.get("turnResponse", 7.0))
@@ -947,13 +1056,12 @@ func _physics_process(delta: float) -> void:
 	vel_m = new_fwd * v_long + new_right * v_lat
 	pos_m += vel_m * delta
 
-	# G-Force calculation for Friction Circle HUD
 	var dv: Vector2 = (vel_m - prev_vel_m) / maxf(0.004, delta)
 	prev_vel_m = vel_m
 	long_g_smooth = lerpf(long_g_smooth, dv.dot(new_fwd) / 9.81, delta * 8.0)
 	lat_g_smooth = lerpf(lat_g_smooth, dv.dot(new_right) / 9.81, delta * 8.0)
 
-	# Road boundary guardrail collision + Apex curb rumble
+	# WALL-SLIDING GUARDRAIL COLLISION (never traps reverse or steering!)
 	var half_w: float = float(_track.get("roadWidth", 10.0)) * 0.5
 	var center_p := Vector2(float(cur_sp.get("x", pos_m.x)), float(cur_sp.get("y", pos_m.y)))
 	var nrm := Vector2(float(cur_sp.get("nx", 0.0)), float(cur_sp.get("ny", 1.0)))
@@ -963,17 +1071,26 @@ func _physics_process(delta: float) -> void:
 		_shake = maxf(_shake, 2.2)
 		_trigger_cutin("★ ¡ATAQUE AL PIANO / GUTTER CLIP!\nRotación máxima en el vértice", "proud", ThemeFactory.AMBER)
 
-	if absf(lat_off) > half_w - 0.8:
-		pos_m -= nrm * (lat_off - signf(lat_off) * (half_w - 0.8))
-		vel_m *= 0.72
-		_shake = 7.5
-		drift_combo = 0
-		drift_mult = 1.0
-		AudioManager.play_metal_hit(0.45)
+	var wall_limit: float = half_w - 0.78
+	if absf(lat_off) > wall_limit:
+		var side_s: float = signf(lat_off)
+		var out_nrm: Vector2 = nrm * side_s
+		pos_m = center_p + nrm * (side_s * (wall_limit - 0.04))
+		var out_spd: float = vel_m.dot(out_nrm)
+		if out_spd > 0.0:
+			vel_m -= out_nrm * out_spd * 1.12
+			vel_m *= 0.88
+			if out_spd > 1.8 and _wall_hit_cd <= 0.0:
+				_wall_hit_cd = 0.45
+				_shake = 7.0
+				drift_combo = 0
+				drift_mult = 1.0
+				_car_node.trigger_hit_flash()
+				AudioManager.play_metal_hit(clampf(out_spd / 12.0, 0.28, 0.85))
 
-	# Drift scoring & skidmarks
-	slip_deg = rad_to_deg(atan2(v_lat, maxf(1.5, absf(v_long))))
-	var slipping: bool = absf(slip_deg) > 11.0 and speed_ms > 5.5
+	# Drift scoring & skidmarks (only when actually moving above 5 m/s so stopped crashes NEVER screech!)
+	slip_deg = rad_to_deg(atan2(v_lat, maxf(1.5, absf(v_long)))) if speed_ms > 2.5 else 0.0
+	var slipping: bool = drive_state == 1 and absf(slip_deg) > 11.0 and speed_ms > 5.5
 	if slipping:
 		_drift_bank_timer = 1.4
 		drift_mult = minf(5.0, drift_mult + delta * 0.48)
@@ -990,21 +1107,23 @@ func _physics_process(delta: float) -> void:
 				drift_combo = 0
 				drift_mult = 1.0
 
+	var disp_gear: String = "R" if drive_state == -1 else ("N" if drive_state == 0 else str(gear_labels[gear_idx]))
 	_car_node.steer_angle_rad = steer_rad
-	_car_node.braking = brake > 0.1 or handbrake
-	_car_node.slip_amount = clampf((absf(slip_deg) - 9.0) / 28.0, 0.0, 1.0)
+	_car_node.braking = (brake > 0.1 and drive_state != -1) or handbrake
+	_car_node.reversing = (drive_state == -1)
+	_car_node.slip_amount = clampf((absf(slip_deg) - 9.0) / 28.0, 0.0, 1.0) if speed_ms > 3.5 else 0.0
 	_car_node.brake_heat_ratio = clampf((brake_temp_c - 130.0) / 210.0, 0.0, 1.0)
 	_car_node.slipstream_active = is_drafting
-	AudioManager.update_engine(rpm, throttle, _car_node.slip_amount, boost, 0.0)
+	var active_thr: float = (brake if auto_gearbox else maxf(throttle, brake)) if drive_state == -1 else throttle
+	AudioManager.update_engine(rpm, active_thr, _car_node.slip_amount, boost, 0.0, redline, drive_state == -1)
 
-	# Record & playback Personal Best Ghost
-	_ghost_sample_accum += delta
-	if _ghost_sample_accum >= 0.10:
-		_ghost_sample_accum = 0.0
-		_recorded_ghost.append({"t": snappedf(timer_s, 0.01), "x": snappedf(pos_m.x, 0.02), "y": snappedf(pos_m.y, 0.02), "a": snappedf(theta, 0.005)})
-	_update_personal_ghost(timer_s)
+	if not _is_free_roam:
+		_ghost_sample_accum += delta
+		if _ghost_sample_accum >= 0.10:
+			_ghost_sample_accum = 0.0
+			_recorded_ghost.append({"t": snappedf(timer_s, 0.01), "x": snappedf(pos_m.x, 0.02), "y": snappedf(pos_m.y, 0.02), "a": snappedf(theta, 0.005)})
+		_update_personal_ghost(timer_s)
 
-	# Rival AI & Overtake Detection
 	if not _rival.is_empty():
 		_update_rival(delta)
 		var player_dist: float = float(cur_sp.get("dist", 0.0))
@@ -1027,15 +1146,16 @@ func _physics_process(delta: float) -> void:
 
 	_hud_top.text = "%s  ·  %05.2fs  ·  %s  ·  Pendiente: %+.0f%%  ·  Frenos: %d°C" % [
 		str(_track.get("shortTitle", "")), timer_s,
-		"DRIFT: %d pts" % (drift_score + drift_combo) if _is_drift else "Sector %d/3" % clampi(1 + int(float(_last_spine_idx) / maxf(1.0, float(_spine.size())) * 3.0), 1, 3),
+		"PASEO LIBRE (%d pts)" % (drift_score + drift_combo) if _is_free_roam else ("DRIFT: %d pts" % (drift_score + drift_combo) if _is_drift else "Sector %d/3" % clampi(1 + int(float(_last_spine_idx) / maxf(1.0, float(_spine.size())) * 3.0), 1, 3)),
 		grade_pct, int(brake_temp_c),
 	]
 	_drift_lbl.text = ("DRIFT +%d  [x%.1f]" % [drift_combo, drift_mult]) if drift_combo > 0 else ""
 
 	_tach.rpm = rpm
 	_tach.redline = redline
-	_tach.gear_str = str(gear_labels[gear_idx])
-	_tach.speed_kmh = speed_kmh
+	_tach.gear_str = disp_gear
+	_tach.is_manual = not auto_gearbox
+	_tach.speed_kmh = speed_ms * 3.6
 	_tach.boost = boost
 	_tach.brake_temp = brake_temp_c
 	_tach.queue_redraw()
@@ -1052,7 +1172,7 @@ func _physics_process(delta: float) -> void:
 	_minimap.queue_redraw()
 
 	var fin_idx: int = int((_track.get("finish", {}) as Dictionary).get("spineIdx", _spine.size() - 6))
-	if _last_spine_idx >= fin_idx and timer_s > 3.0:
+	if not _is_free_roam and _last_spine_idx >= fin_idx and timer_s > 3.0:
 		_finish_run()
 
 func _update_personal_ghost(t_now: float) -> void:
@@ -1112,7 +1232,7 @@ func _sync_nodes(instant: bool) -> void:
 	_car_node.position = pos_m * PX_PER_M
 	_car_node.rotation = theta
 	var look_mul: float = 4.2 if cam_mode == 0 else (2.4 if cam_mode == 1 else 5.5)
-	var look: Vector2 = Vector2(cos(theta), sin(theta)) * clampf(vel_m.length() * look_mul, 0.0, 145.0)
+	var look: Vector2 = vel_m.normalized() * clampf(vel_m.length() * look_mul, 0.0, 145.0)
 	var base_zoom: float = 1.05 if cam_mode == 0 else (1.32 if cam_mode == 1 else 0.64)
 	var zoom_f: float = clampf(lerpf(base_zoom, base_zoom * 0.72, vel_m.length() / 45.0), 0.50, 1.38)
 	if instant:

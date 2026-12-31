@@ -96,7 +96,7 @@ func go_to(scene_path: String, params: Dictionary = {}) -> void:
 		return
 	_transitioning = true
 	scene_params = params.duplicate(true)
-	AudioManager.stop_engine()
+	AudioManager.silence_all_sfx()
 
 	var tw_in := create_tween()
 	tw_in.tween_method(func(v: float): _mat.set_shader_parameter("progress", v), 0.0, 1.0, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
