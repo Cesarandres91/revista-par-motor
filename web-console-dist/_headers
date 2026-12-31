@@ -1,0 +1,15 @@
+/*
+  X-Content-Type-Options: nosniff
+
+/*.part0
+  Cache-Control: public, max-age=31536000, immutable
+/*.part1
+  Cache-Control: public, max-age=31536000, immutable
+/*.part2
+  Cache-Control: public, max-age=31536000, immutable
+/*.part3
+  Cache-Control: public, max-age=31536000, immutable
+/*.part4
+  Cache-Control: public, max-age=31536000, immutable
+/*.js
+  Cache-Control: public, max-age=3600
