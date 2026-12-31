@@ -6,8 +6,7 @@
   "description": "PAR MOTOR — Revista interactiva de mecánica clásica, automotriz moderna, cultura tuerca y robótica.",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/build_console_dist.mjs",
-    "build:legacy-react": "vite build",
+    "build": "vite build",
     "preview": "vite preview"
   },
   "dependencies": {

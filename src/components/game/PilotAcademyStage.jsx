@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import RadioTougeWidget from './RadioTougeWidget';
 import TelemetryBlackboardModal from './TelemetryBlackboardModal';
+import TouchSteeringWheel from './TouchSteeringWheel';
 import {
   bodyCenterToRearAxle,
   normalizeAngle,
@@ -207,9 +208,17 @@ export default function PilotAcademyStage({
   const [personalCopied, setPersonalCopied] = useState(false);
 
   const [tougeRecords, setTougeRecords] = useState(() => loadTougeRecords());
-  const [steerUiMode, setSteerUiMode] = useState(() =>
-    typeof window !== 'undefined' && window.innerWidth < 760 ? 'arrows' : 'wheel',
-  );
+  const [steerUiMode, setSteerUiMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = window.localStorage.getItem('par_motor_steer_ui_mode');
+        if (saved === 'wheel' || saved === 'arrows') return saved;
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return 'wheel';
+  });
   const [mentorOpen, setMentorOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 820 : false,
   );
@@ -377,8 +386,8 @@ export default function PilotAcademyStage({
 
   const stageRef = useRef(null);
   const canvasRef = useRef(null);
-  const wheelRef = useRef(null);
-  const wheelDragRef = useRef({ active: false, pointerId: null, lastAngle: 0, cx: 0, cy: 0 });
+  const controlsOverlayRef = useRef(null);
+  const wheelDragRef = useRef({ active: false });
   const activeHoldPointersRef = useRef({
     gasBtn: new Set(),
     brakeBtn: new Set(),
@@ -477,6 +486,7 @@ export default function PilotAcademyStage({
 
   const releaseAllTouchControls = useCallback(() => {
     Object.values(activeHoldPointersRef.current).forEach((s) => s.clear());
+    wheelDragRef.current.active = false;
     inputRef.current.gasBtn = false;
     inputRef.current.brakeBtn = false;
     inputRef.current.ebrakeBtn = false;
@@ -690,7 +700,6 @@ export default function PilotAcademyStage({
     (deg) => {
       const clamped = Math.max(-activeCarSpec.maxSteerDeg, Math.min(activeCarSpec.maxSteerDeg, deg));
       simRef.current.steerDeg = clamped;
-      setSteerDegUI(Math.round(clamped));
     },
     [activeCarSpec.maxSteerDeg],
   );
@@ -782,43 +791,59 @@ export default function PilotAcademyStage({
     musicSceneKey,
   ]);
 
-  const handleWheelPointerDown = (e) => {
-    e.preventDefault();
+  const handleWheelDragChange = useCallback((isDragging) => {
+    wheelDragRef.current.active = isDragging;
+  }, []);
+
+  const handleWheelInteractStart = useCallback(() => {
     workshopAudio.ensureDrivingMusic(musicSceneKey);
-    const rect = wheelRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const ang = Math.atan2(e.clientY - cy, e.clientX - cx);
-    wheelDragRef.current = { active: true, pointerId: e.pointerId, lastAngle: ang, cx, cy };
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
-  };
+  }, [musicSceneKey]);
 
-  const handleWheelPointerMove = (e) => {
-    const d = wheelDragRef.current;
-    if (!d.active || d.pointerId !== e.pointerId) return;
-    const ang = Math.atan2(e.clientY - d.cy, e.clientX - d.cx);
-    let delta = ang - d.lastAngle;
-    while (delta > Math.PI) delta -= Math.PI * 2;
-    while (delta < -Math.PI) delta += Math.PI * 2;
-    d.lastAngle = ang;
-    const wheelDegDelta = (delta * 180) / Math.PI;
-    const roadDegDelta = wheelDegDelta / (activeCarSpec.steerRatio * 0.62);
-    setSteerImmediate(simRef.current.steerDeg + roadDegDelta);
-  };
+  const readCurrentSteerDeg = useCallback(() => simRef.current.steerDeg, []);
 
-  const handleWheelPointerUp = (e) => {
-    if (wheelDragRef.current.pointerId === e.pointerId) {
-      wheelDragRef.current.active = false;
-      wheelDragRef.current.pointerId = null;
+  // Global iOS/Android anti-stuck touch failsafe & selection blocker for pedals/paddles
+  useEffect(() => {
+    const onGlobalTouchEnd = (e) => {
+      if (!e.touches || e.touches.length === 0) {
+        releaseAllTouchControls();
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) releaseAllTouchControls();
+    };
+    const overlayEl = controlsOverlayRef.current;
+    const onOverlayTouchStart = (e) => {
+      const target = e.target && e.target.closest ? e.target.closest('[data-touch-hold="true"]') : null;
+      if (target) {
+        e.preventDefault();
+      }
+    };
+    const preventSelection = (e) => e.preventDefault();
+
+    window.addEventListener('touchend', onGlobalTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onGlobalTouchEnd, { passive: true });
+    document.addEventListener('visibilitychange', onVisibility);
+
+    if (overlayEl) {
+      overlayEl.addEventListener('touchstart', onOverlayTouchStart, { passive: false });
+      overlayEl.addEventListener('selectstart', preventSelection);
+      overlayEl.addEventListener('contextmenu', preventSelection);
     }
-  };
+
+    return () => {
+      window.removeEventListener('touchend', onGlobalTouchEnd);
+      window.removeEventListener('touchcancel', onGlobalTouchEnd);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (overlayEl) {
+        overlayEl.removeEventListener('touchstart', onOverlayTouchStart);
+        overlayEl.removeEventListener('selectstart', preventSelection);
+        overlayEl.removeEventListener('contextmenu', preventSelection);
+      }
+    };
+  }, [releaseAllTouchControls]);
 
   const pedalHoldProps = (inputKey, visualKey) => ({
+    'data-touch-hold': 'true',
     onContextMenu: (e) => e.preventDefault(),
     onPointerDown: (e) => {
       e.preventDefault();
@@ -2021,7 +2046,6 @@ export default function PilotAcademyStage({
     setTimeout(() => setPersonalCopied(false), 2400);
   };
 
-  const steeringWheelDeg = Math.round(steerDegUI * activeCarSpec.steerRatio);
   const rpmPct = Math.min(100, Math.round((hud.rpm / activeCarSpec.redlineRpm) * 100));
   const sweetStartPct = Math.round((activeCarSpec.torquePeakLow / activeCarSpec.redlineRpm) * 100);
   const mentorAvatar = mentorSprites[hud.mentorMood] || mentorSprites.point || '/media/volvo-perfil.jpg';
@@ -2762,7 +2786,7 @@ export default function PilotAcademyStage({
         )}
 
         {/* ==================== TOUCH & DESKTOP CONTROLS ==================== */}
-        <div className="game-controls-overlay">
+        <div ref={controlsOverlayRef} className="game-controls-overlay">
           <div className="game-left-pad">
             <div className="game-pad-mini-row">
               <button
@@ -2770,7 +2794,15 @@ export default function PilotAcademyStage({
                 className="game-pad-chip"
                 onClick={() => {
                   releaseAllTouchControls();
-                  setSteerUiMode((m) => (m === 'wheel' ? 'arrows' : 'wheel'));
+                  setSteerUiMode((m) => {
+                    const next = m === 'wheel' ? 'arrows' : 'wheel';
+                    try {
+                      window.localStorage.setItem('par_motor_steer_ui_mode', next);
+                    } catch {
+                      // ignore
+                    }
+                    return next;
+                  });
                 }}
               >
                 <Gamepad2 size={12} /> {steerUiMode === 'wheel' ? 'Flechas' : 'Volante'}
@@ -2789,41 +2821,16 @@ export default function PilotAcademyStage({
             </div>
 
             {steerUiMode === 'wheel' ? (
-              <div className="game-wheel-dock">
-                <div
-                  ref={wheelRef}
-                  data-touch-hold="true"
-                  className="game-rotary-wheel"
-                  onContextMenu={(e) => e.preventDefault()}
-                  onPointerDown={handleWheelPointerDown}
-                  onPointerMove={handleWheelPointerMove}
-                  onPointerUp={handleWheelPointerUp}
-                  onPointerCancel={handleWheelPointerUp}
-                  onLostPointerCapture={handleWheelPointerUp}
-                  role="slider"
-                  aria-label="Volante táctil"
-                  aria-valuenow={steeringWheelDeg}
-                  tabIndex={0}
-                >
-                  <svg
-                    viewBox="0 0 120 120"
-                    className="game-wheel-svg"
-                    style={{ transform: `rotate(${steeringWheelDeg}deg)` }}
-                  >
-                    <circle cx="60" cy="60" r="50" fill="rgba(16,18,24,0.82)" stroke="#DCE1EA" strokeWidth="10" />
-                    <path d="M 52 10 A 50 50 0 0 1 68 10" fill="none" stroke="#F04E32" strokeWidth="11" strokeLinecap="round" />
-                    <line x1="15" y1="60" x2="105" y2="60" stroke="#9FA6B2" strokeWidth="8.5" strokeLinecap="round" />
-                    <line x1="60" y1="60" x2="60" y2="107" stroke="#9FA6B2" strokeWidth="9" strokeLinecap="round" />
-                    <circle cx="60" cy="60" r="17" fill="#1E232D" stroke="#F2B824" strokeWidth="2.5" />
-                    <text x="60" y="63" textAnchor="middle" fontFamily="JetBrains Mono, monospace" fontSize="8.5" fontWeight="800" fill="#F2B824">
-                      {activeCarSpec.accentBadge || 'PM'}
-                    </text>
-                  </svg>
-                </div>
-                <span className="game-wheel-readout">
-                  {steeringWheelDeg > 0 ? `+${steeringWheelDeg}°` : `${steeringWheelDeg}°`}
-                </span>
-              </div>
+              <TouchSteeringWheel
+                getSteerDeg={readCurrentSteerDeg}
+                maxSteerDeg={activeCarSpec.maxSteerDeg}
+                maxVisualDeg={210}
+                badgeText={activeCarSpec.accentBadge || 'PM'}
+                showRoadDeg={false}
+                onSteerChange={setSteerImmediate}
+                onDragChange={handleWheelDragChange}
+                onInteractStart={handleWheelInteractStart}
+              />
             ) : (
               <div className="game-arrow-dock">
                 <button

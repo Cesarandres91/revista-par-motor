@@ -23,6 +23,7 @@ import {
   Zap,
 } from 'lucide-react';
 import RadioTougeWidget from './RadioTougeWidget';
+import TouchSteeringWheel from './TouchSteeringWheel';
 import {
   PARKING_CHALLENGES,
   PARKING_VEHICLES,
@@ -105,9 +106,17 @@ export default function WorkshopParkingStage({
     phase === 'practice' && garageState ? 'my-project-car' : initialVehicleId,
   );
 
-  const [steerUiMode, setSteerUiMode] = useState(() =>
-    typeof window !== 'undefined' && window.innerWidth < 760 ? 'arrows' : 'wheel',
-  );
+  const [steerUiMode, setSteerUiMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = window.localStorage.getItem('par_motor_steer_ui_mode');
+        if (saved === 'wheel' || saved === 'arrows') return saved;
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return 'wheel';
+  });
   const [camFollow, setCamFollow] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 760 : false));
   const [showGuides, setShowGuides] = useState(mentorLevel !== 'expert');
   // Ghost Track / Ruta Fantasma: 'off' | 'perfect' | 'easy' | 'personal'
@@ -214,9 +223,8 @@ export default function WorkshopParkingStage({
 
   const stageRef = useRef(null);
   const canvasRef = useRef(null);
-  const wheelRef = useRef(null);
   const controlsOverlayRef = useRef(null);
-  const wheelDragRef = useRef({ active: false, pointerId: null, lastAngle: 0, cx: 0, cy: 0 });
+  const wheelDragRef = useRef({ active: false });
   const activeHoldPointersRef = useRef({
     gasBtn: new Set(),
     brakeBtn: new Set(),
@@ -504,7 +512,6 @@ export default function WorkshopParkingStage({
     (deg) => {
       const clamped = Math.max(-activeVehicle.maxSteerDeg, Math.min(activeVehicle.maxSteerDeg, deg));
       simRef.current.steerDeg = clamped;
-      setSteerDegUI(clamped);
     },
     [activeVehicle.maxSteerDeg],
   );
@@ -581,7 +588,7 @@ export default function WorkshopParkingStage({
       map[field].clear();
       inputRef.current[field] = false;
     });
-    wheelDragRef.current = { active: false, pointerId: null, lastAngle: 0, cx: 0, cy: 0 };
+    wheelDragRef.current.active = false;
     setPedalVisual((prev) =>
       prev.gas || prev.brake || prev.ebrake || prev.left || prev.right
         ? { gas: false, brake: false, ebrake: false, left: false, right: false }
@@ -626,89 +633,19 @@ export default function WorkshopParkingStage({
     }
   }, []);
 
-  const handleWheelPointerDown = (e) => {
-    e.preventDefault();
-    const el = wheelRef.current;
-    if (!el) return;
-    try {
-      el.setPointerCapture?.(e.pointerId);
-    } catch {
-      // iOS WebKit can throw if pointer capture is unavailable for synthetic/multi-touch
-    }
-    const rect = el.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    wheelDragRef.current = {
-      active: true,
-      pointerId: e.pointerId,
-      lastAngle: Math.atan2(e.clientY - cy, e.clientX - cx),
-      cx,
-      cy,
-    };
-  };
+  const handleWheelDragChange = useCallback((isDragging) => {
+    wheelDragRef.current.active = isDragging;
+  }, []);
 
-  const applyWheelMove = useCallback(
-    (clientX, clientY) => {
-      const drag = wheelDragRef.current;
-      if (!drag.active) return;
-      const el = wheelRef.current;
-      let cx = drag.cx;
-      let cy = drag.cy;
-      if (el) {
-        const rect = el.getBoundingClientRect();
-        cx = rect.left + rect.width / 2;
-        cy = rect.top + rect.height / 2;
-        drag.cx = cx;
-        drag.cy = cy;
-      }
-      const dx = clientX - cx;
-      const dy = clientY - cy;
-      // Deadzone near wheel hub avoids 180deg atan2 jumps when thumb crosses center
-      if (Math.hypot(dx, dy) < 10) return;
+  const handleWheelInteractStart = useCallback(() => {
+    workshopAudio.ensureDrivingMusic('parking');
+  }, []);
 
-      const ang = Math.atan2(dy, dx);
-      let delta = ang - drag.lastAngle;
-      if (delta > Math.PI) delta -= Math.PI * 2;
-      if (delta < -Math.PI) delta += Math.PI * 2;
-      // Clamp extreme jump deltas on noisy touch frames
-      delta = Math.max(-0.65, Math.min(0.65, delta));
-      drag.lastAngle = ang;
-
-      const wheelDegDelta = (delta * 180) / Math.PI;
-      const frontDelta = wheelDegDelta / 8.5;
-      setSteerImmediate(simRef.current.steerDeg + frontDelta);
-    },
-    [setSteerImmediate],
-  );
-
-  const handleWheelPointerMove = (e) => {
-    const drag = wheelDragRef.current;
-    if (!drag.active || drag.pointerId !== e.pointerId) return;
-    e.preventDefault();
-    applyWheelMove(e.clientX, e.clientY);
-  };
-
-  const handleWheelPointerUp = (e) => {
-    if (wheelDragRef.current.pointerId === e.pointerId) {
-      wheelDragRef.current.active = false;
-      wheelDragRef.current.pointerId = null;
-    }
-  };
+  const readCurrentSteerDeg = useCallback(() => simRef.current.steerDeg, []);
 
   // Global iOS/Android anti-stuck pointer & touch failsafe + non-passive touchstart selection blocker
   useEffect(() => {
-    const onGlobalPointerMove = (e) => {
-      const drag = wheelDragRef.current;
-      if (drag.active && drag.pointerId === e.pointerId) {
-        applyWheelMove(e.clientX, e.clientY);
-      }
-    };
-
     const onGlobalPointerEnd = (e) => {
-      if (wheelDragRef.current.active && wheelDragRef.current.pointerId === e.pointerId) {
-        wheelDragRef.current.active = false;
-        wheelDragRef.current.pointerId = null;
-      }
       releaseHoldPointer(e.pointerId);
     };
 
@@ -726,6 +663,7 @@ export default function WorkshopParkingStage({
     const overlayEl = controlsOverlayRef.current;
     const onOverlayTouchStart = (e) => {
       // Non-passive preventDefault stops iOS Safari/Chrome long-press text selection & loupe
+      // (TouchSteeringWheel manages its own native multi-touch listeners on [data-touch-wheel="true"])
       const target = e.target && e.target.closest ? e.target.closest('[data-touch-hold="true"]') : null;
       if (target) {
         e.preventDefault();
@@ -735,7 +673,6 @@ export default function WorkshopParkingStage({
       e.preventDefault();
     };
 
-    window.addEventListener('pointermove', onGlobalPointerMove, { passive: true });
     window.addEventListener('pointerup', onGlobalPointerEnd);
     window.addEventListener('pointercancel', onGlobalPointerEnd);
     window.addEventListener('touchend', onGlobalTouchEnd, { passive: true });
@@ -750,7 +687,6 @@ export default function WorkshopParkingStage({
     }
 
     return () => {
-      window.removeEventListener('pointermove', onGlobalPointerMove);
       window.removeEventListener('pointerup', onGlobalPointerEnd);
       window.removeEventListener('pointercancel', onGlobalPointerEnd);
       window.removeEventListener('touchend', onGlobalTouchEnd);
@@ -764,7 +700,7 @@ export default function WorkshopParkingStage({
       }
       releaseAllTouchControls();
     };
-  }, [applyWheelMove, releaseAllTouchControls, releaseHoldPointer]);
+  }, [releaseAllTouchControls, releaseHoldPointer]);
 
   const pedalHoldProps = (field, visualKey) => ({
     'data-touch-hold': 'true',
@@ -1472,7 +1408,6 @@ export default function WorkshopParkingStage({
     onUpdateCurveStar,
   ]);
 
-  const steeringWheelDeg = Math.round(steerDegUI * activeVehicle.steerRatio);
   const proximityColor = hud.minDistCm < 28 ? '#FF5A45' : hud.minDistCm < 65 ? '#F2B824' : '#5AC48D';
   const mentorAvatar =
     mentorSprites?.[hud.mentorMood] || mentorSprites?.idle || '/media/volvo-perfil.jpg';
@@ -2091,7 +2026,15 @@ export default function WorkshopParkingStage({
                 className="game-pad-chip"
                 onClick={() => {
                   releaseAllTouchControls();
-                  setSteerUiMode((m) => (m === 'wheel' ? 'arrows' : 'wheel'));
+                  setSteerUiMode((m) => {
+                    const next = m === 'wheel' ? 'arrows' : 'wheel';
+                    try {
+                      window.localStorage.setItem('par_motor_steer_ui_mode', next);
+                    } catch {
+                      // ignore
+                    }
+                    return next;
+                  });
                 }}
               >
                 <Gamepad2 size={12} /> {steerUiMode === 'wheel' ? 'Flechas' : 'Volante'}
@@ -2110,43 +2053,16 @@ export default function WorkshopParkingStage({
             </div>
 
             {steerUiMode === 'wheel' ? (
-              <div className="game-wheel-dock">
-                <div
-                  ref={wheelRef}
-                  data-touch-hold="true"
-                  className="game-rotary-wheel"
-                  onContextMenu={(e) => e.preventDefault()}
-                  onPointerDown={handleWheelPointerDown}
-                  onPointerMove={handleWheelPointerMove}
-                  onPointerUp={handleWheelPointerUp}
-                  onPointerCancel={handleWheelPointerUp}
-                  onLostPointerCapture={handleWheelPointerUp}
-                  role="slider"
-                  aria-label="Volante giratorio táctil"
-                  aria-valuemin={-Math.round(activeVehicle.maxSteerDeg * activeVehicle.steerRatio)}
-                  aria-valuemax={Math.round(activeVehicle.maxSteerDeg * activeVehicle.steerRatio)}
-                  aria-valuenow={steeringWheelDeg}
-                  tabIndex={0}
-                >
-                  <svg
-                    viewBox="0 0 120 120"
-                    className="game-wheel-svg"
-                    style={{ transform: `rotate(${steeringWheelDeg}deg)` }}
-                  >
-                    <circle cx="60" cy="60" r="50" fill="rgba(16,18,24,0.8)" stroke="#DCE1EA" strokeWidth="10" />
-                    <path d="M 52 10 A 50 50 0 0 1 68 10" fill="none" stroke="#F04E32" strokeWidth="11" strokeLinecap="round" />
-                    <line x1="15" y1="60" x2="105" y2="60" stroke="#9FA6B2" strokeWidth="8.5" strokeLinecap="round" />
-                    <line x1="60" y1="60" x2="60" y2="107" stroke="#9FA6B2" strokeWidth="9" strokeLinecap="round" />
-                    <circle cx="60" cy="60" r="17" fill="#1E232D" stroke="#F2B824" strokeWidth="2.5" />
-                    <text x="60" y="63" textAnchor="middle" fontFamily="JetBrains Mono, monospace" fontSize="8" fontWeight="700" fill="#F2B824">
-                      {activeVehicle.id === 'volvo-245' ? '245' : 'M3'}
-                    </text>
-                  </svg>
-                </div>
-                <span className="game-wheel-readout">
-                  {steeringWheelDeg > 0 ? `+${steeringWheelDeg}°` : `${steeringWheelDeg}°`} ({steerDegUI > 0 ? `+${steerDegUI}°` : `${steerDegUI}°`})
-                </span>
-              </div>
+              <TouchSteeringWheel
+                getSteerDeg={readCurrentSteerDeg}
+                maxSteerDeg={activeVehicle.maxSteerDeg}
+                maxVisualDeg={mode === 'parking' ? 360 : 210}
+                badgeText={activeVehicle.id === 'volvo-245' ? '245' : activeVehicle.accentBadge || 'M3'}
+                showRoadDeg={mode === 'parking'}
+                onSteerChange={setSteerImmediate}
+                onDragChange={handleWheelDragChange}
+                onInteractStart={handleWheelInteractStart}
+              />
             ) : (
               <div className="game-arrow-dock">
                 <button

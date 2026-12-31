@@ -4605,24 +4605,44 @@ a {
 }
 
 .game-rotary-wheel {
-  width: 132px;
-  height: 132px;
+  position: relative;
+  width: 138px;
+  height: 138px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   cursor: grab;
   touch-action: none;
   filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.55));
+  transition: filter 0.12s ease;
 }
 
+.game-rotary-wheel::before {
+  content: '';
+  position: absolute;
+  inset: -12px;
+  border-radius: 50%;
+}
+
+.game-rotary-wheel.is-dragging,
 .game-rotary-wheel:active {
   cursor: grabbing;
+  filter: drop-shadow(0 0 14px rgba(242, 184, 36, 0.42));
+}
+
+.game-wheel-halo-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 .game-wheel-svg {
   width: 100%;
   height: 100%;
   pointer-events: none;
+  will-change: transform;
 }
 
 .game-wheel-readout {
@@ -4869,10 +4889,14 @@ a {
   }
   .game-controls-overlay {
     padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+    gap: 6px;
   }
   .game-rotary-wheel {
-    width: 114px;
-    height: 114px;
+    width: 122px;
+    height: 122px;
+  }
+  .game-right-pad {
+    gap: 6px;
   }
   .game-steer-arrow {
     width: 60px;
@@ -4893,6 +4917,43 @@ a {
     width: 60px;
     height: 108px;
     font-size: 0.78rem;
+  }
+}
+
+@media (max-width: 440px) {
+  .game-controls-overlay {
+    padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    gap: 4px;
+  }
+  .game-rotary-wheel {
+    width: 110px;
+    height: 110px;
+  }
+  .game-right-pad {
+    gap: 5px;
+  }
+  .game-shifter {
+    padding: 4px;
+  }
+  .game-shift-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 0.76rem;
+  }
+  .game-pedal.ebrake-pedal {
+    min-width: 42px;
+    height: 64px;
+    padding: 6px 4px;
+  }
+  .game-pedal.brake-pedal {
+    width: 54px;
+    height: 74px;
+    font-size: 0.72rem;
+  }
+  .game-pedal.gas-pedal {
+    width: 52px;
+    height: 98px;
+    font-size: 0.72rem;
   }
 }
 
