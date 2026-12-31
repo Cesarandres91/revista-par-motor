@@ -1183,7 +1183,7 @@ export default function WorkshopParkingStage({
 
         if (s.understeer) {
           mentorMood = 'warn';
-          coachMsg = '¡Subviraje! No derrames el vaso de agua: suelta gas suave para devolver carga a las ruedas delanteras.';
+          coachMsg = '¡Subviraje! No derrames el vaso de agua: suelta suave el acelerador para devolver carga a las ruedas delanteras.';
         } else if (s.offRoad) {
           mentorMood = 'warn';
           coachMsg = 'Saliste al pasto: baja velocidad sin volantazos bruscos y retoma el asfalto.';
@@ -2178,7 +2178,7 @@ export default function WorkshopParkingStage({
               aria-label="Pedal de acelerador"
             >
               <span className="pedal-grooves" aria-hidden="true" />
-              <strong>{gearUI === 'R' ? 'REV (R)' : 'GAS'}</strong>
+              <strong>{gearUI === 'R' ? 'REV (R)' : 'ACCEL'}</strong>
             </button>
           </div>
         </div>

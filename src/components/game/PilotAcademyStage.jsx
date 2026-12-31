@@ -1834,13 +1834,13 @@ export default function PilotAcademyStage({
         );
         if (trackEval.offRoad) {
           mentorMood = 'warn';
-          coachMsg = 'Saliste al pasto (corta el combo): suelta gas suave y retoma el asfalto.';
+          coachMsg = 'Saliste al pasto (corta el combo): suelta suave el acelerador y retoma el asfalto.';
         } else if (driftDegNow >= 20 && driftDegNow <= 50) {
           mentorMood = 'proud';
-          coachMsg = `¡DERRAPE PERFECTO A ${driftDegNow}°! Sostén ese contravolante y dosifica GAS en ${activeCarSpec.gears[s.gearIdx]}ª.`;
+          coachMsg = `¡DERRAPE PERFECTO A ${driftDegNow}°! Sostén ese contravolante y dosifica el acelerador en ${activeCarSpec.gears[s.gearIdx]}ª.`;
         } else if (driftDegNow > 50) {
           mentorMood = 'warn';
-          coachMsg = `¡Ángulo muy cruzado (${driftDegNow}°)! Mete más CONTRAVOLANTE y alivia un pelo el gas para no trompear.`;
+          coachMsg = `¡Ángulo muy cruzado (${driftDegNow}°)! Mete más CONTRAVOLANTE y suelta un poco el acelerador para no trompear.`;
         } else if (inEbrakeZone) {
           mentorMood = 'point';
           coachMsg = '¡AHORA! Gira hacia el vértice y da un toque corto a ESPACIO / MANO para soltar la cola.';
@@ -1856,7 +1856,7 @@ export default function PilotAcademyStage({
         coachMsg = `¡Rotación limpia a ${driftDegNow}°! Acompaña con contravolante y apunta a la salida.`;
       } else if (driveState === 'understeer') {
         mentorMood = 'warn';
-        coachMsg = '¡Subviraje delantero! Alivia gas o ajusta el reparto de frenos hacia atrás en el Garaje.';
+        coachMsg = '¡Subviraje delantero! Suelta un poco el acelerador o ajusta el reparto de frenos hacia atrás en el Garaje.';
       } else if (trackEval.offRoad) {
         mentorMood = 'warn';
         coachMsg = 'Mordiste el pasto exterior: sin volantazos bruscos, vuelve suave al asfalto.';
@@ -2855,7 +2855,7 @@ export default function PilotAcademyStage({
 
           <div className="game-desktop-kbd-hint">
             <span>
-              <strong>W/S · Flechas</strong> Gas / Freno
+              <strong>W/S · Flechas</strong> Acelerar / Freno
             </span>
             <span>
               <strong>ESPACIO</strong> Freno de Mano (Drift)
@@ -2929,7 +2929,8 @@ export default function PilotAcademyStage({
               aria-label="Pedal de acelerador"
             >
               <span className="pedal-grooves" aria-hidden="true" />
-              <strong>GAS ({activeCarSpec.gears[gearIdxUI] || '1'})</strong>
+              <strong>ACCEL</strong>
+              <small>{activeCarSpec.gears[gearIdxUI] || '1'}ª</small>
             </button>
           </div>
         </div>
